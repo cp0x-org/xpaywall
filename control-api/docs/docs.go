@@ -1687,6 +1687,72 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/request-logs/reconciliation": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "request-logs"
+                ],
+                "summary": "List payment and delivery exceptions for a project",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Project ID",
+                        "name": "project_id",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Rows per page, 1 to 200",
+                        "name": "limit",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Rows to skip",
+                        "name": "offset",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.reviewItem"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.errorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.errorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/request-logs/{id}": {
             "get": {
                 "security": [
@@ -3198,6 +3264,12 @@ const docTemplate = `{
                 "request_id": {
                     "type": "string"
                 },
+                "settlement": {
+                    "$ref": "#/definitions/handlers.transferReceipt"
+                },
+                "settlement_state": {
+                    "type": "string"
+                },
                 "status": {
                     "type": "string"
                 },
@@ -3749,6 +3821,12 @@ const docTemplate = `{
                 "request_id": {
                     "type": "string"
                 },
+                "settlement": {
+                    "$ref": "#/definitions/handlers.transferReceipt"
+                },
+                "settlement_state": {
+                    "type": "string"
+                },
                 "status": {
                     "type": "string"
                 },
@@ -3769,6 +3847,41 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.reviewItem": {
+            "type": "object",
+            "properties": {
+                "amount_usd": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "final_status_code": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "project_id": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "settlement": {
+                    "$ref": "#/definitions/handlers.transferReceipt"
+                },
+                "settlement_state": {
+                    "type": "string"
+                },
+                "upstream_status_code": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.topRouteItem": {
             "type": "object",
             "properties": {
@@ -3786,10 +3899,39 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.transferReceipt": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "asset": {
+                    "type": "string"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "recipient": {
+                    "type": "string"
+                },
+                "reference": {
+                    "type": "string"
+                },
+                "scheme": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.updateFacilitatorRequest": {
             "type": "object",
             "properties": {
                 "enabled": {
+                    "type": "boolean"
+                },
+                "is_global": {
                     "type": "boolean"
                 },
                 "name": {
@@ -3835,6 +3977,9 @@ const docTemplate = `{
                 "decimals": {
                     "type": "integer"
                 },
+                "is_global": {
+                    "type": "boolean"
+                },
                 "symbol": {
                     "type": "string"
                 }
@@ -3850,6 +3995,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "enabled": {
+                    "type": "boolean"
+                },
+                "is_global": {
                     "type": "boolean"
                 },
                 "method": {

@@ -1,0 +1,13 @@
+{
+  "name": "billing-layout",
+  "private": true,
+  "packageManager": "yarn@4.10.3",
+  "scripts": {
+    "test": "uilint layout --config uilint.config.mjs --format compact --workers 1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1",
+    "@uilint/cli": "0.1.1",
+    "@uilint/core": "0.1.1"
+  }
+}

@@ -12,6 +12,7 @@ import ReactApexChart from 'react-apexcharts';
 import { ThemeMode } from 'config';
 import useConfig from 'hooks/useConfig';
 import axiosServices from 'utils/axios';
+import { billingUSD } from 'utils/billing';
 
 interface StatPoint {
   time: string;
@@ -84,7 +85,8 @@ function fillGaps(points: StatPoint[], granularity: 'hour' | 'day'): StatPoint[]
     result.push(pointMap.get(key) ?? { time: current.toISOString(), total_requests: 0, earnings_usd: 0 });
 
     if (granularity === 'hour') {
-      current.setUTCHours(current.getUTCHours() + 1);
+      // The control API groups sub-48-hour requests in two-hour UTC buckets.
+      current.setUTCHours(current.getUTCHours() + 2);
     } else {
       current.setUTCDate(current.getUTCDate() + 1);
     }
@@ -109,24 +111,27 @@ export default function RequestsAndEarnings({ periodMode, customFrom, customTo, 
   const [granularity, setGranularity] = useState<'hour' | 'day'>('day');
   const [series, setSeries] = useState([
     { name: 'Requests', data: [] as { x: number; y: number }[] },
-    { name: 'Earnings (USD)', data: [] as { x: number; y: number }[] }
+    { name: 'Confirmed revenue (USD)', data: [] as { x: number; y: number }[] }
   ]);
 
   useEffect(() => {
     const query = buildChartQuery(periodMode, customFrom, customTo, projectId);
+    setSeries((prior) => prior.map(({ name }) => ({ name, data: [] })));
     if (!query) return;
+    const controller = new AbortController();
     axiosServices
-      .get<ChartStatsResponse>(`/api/v1/stats/daily${query}`)
+      .get<ChartStatsResponse>(`/api/v1/stats/daily${query}`, { signal: controller.signal })
       .then((res) => {
         const { granularity: g, points } = res.data;
         const filled = fillGaps(points, g);
         setGranularity(g);
         setSeries([
           { name: 'Requests', data: filled.map((p) => ({ x: new Date(p.time).getTime(), y: p.total_requests })) },
-          { name: 'Earnings (USD)', data: filled.map((p) => ({ x: new Date(p.time).getTime(), y: parseFloat(p.earnings_usd.toFixed(4)) })) }
+          { name: 'Confirmed revenue (USD)', data: filled.map((p) => ({ x: new Date(p.time).getTime(), y: p.earnings_usd })) }
         ]);
       })
       .catch(() => {});
+    return () => controller.abort();
   }, [periodMode, customFrom, customTo, projectId]);
 
   const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
@@ -214,15 +219,15 @@ export default function RequestsAndEarnings({ periodMode, customFrom, customTo, 
           title: { text: 'Requests', style: { color: COLOR_REQUESTS } }
         },
         {
-          seriesName: 'Earnings (USD)',
+          seriesName: 'Confirmed revenue (USD)',
           min: 0,
           max: earnMax,
           opposite: true,
           labels: {
             style: { colors: textPrimary },
-            formatter: (v) => `$${v.toFixed(4)}`
+            formatter: (v) => billingUSD(v)
           },
-          title: { text: 'Earnings (USD)', style: { color: COLOR_EARNINGS } }
+          title: { text: 'Confirmed revenue (USD)', style: { color: COLOR_EARNINGS } }
         }
       ],
       tooltip: {
@@ -244,7 +249,7 @@ export default function RequestsAndEarnings({ periodMode, customFrom, customTo, 
         },
         y: [
           { formatter: (v) => (v !== undefined ? String(Math.round(v)) + ' req' : '—') },
-          { formatter: (v) => (v !== undefined ? `$${v.toFixed(4)}` : '—') }
+          { formatter: (v) => (v !== undefined ? billingUSD(v) : '—') }
         ]
       },
       grid: {
@@ -274,6 +279,7 @@ export default function RequestsAndEarnings({ periodMode, customFrom, customTo, 
 
   return (
     <Box
+      aria-label={`Confirmed revenue, ${series[1].data.length} ${granularity === 'hour' ? 'two-hour' : 'daily'} UTC intervals`}
       sx={{
         '& .apexcharts-toolbar svg': {
           filter: isDark ? 'invert(1) brightness(2)' : 'none'

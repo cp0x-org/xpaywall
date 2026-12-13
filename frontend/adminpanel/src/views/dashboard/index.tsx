@@ -31,6 +31,7 @@ import FiberManualRecordIcon from '@mui/icons-material/FiberManualRecord';
 // project imports
 import MainCard from 'ui-component/cards/MainCard';
 import RequestsAndEarnings from 'ui-component/charts/RequestsAndEarnings';
+import { billingUSD } from 'utils/billing';
 import axiosServices, { axiosProxyServices } from 'utils/axios';
 import { gridSpacing } from 'store/constant';
 
@@ -143,8 +144,8 @@ function currencyDelta(cur: number, prev: number): Delta {
   const diff = cur - prev;
   const neutral = diff === 0;
   const positive = diff >= 0;
-  const abs = Math.abs(diff).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return { text: `${positive && !neutral ? '+' : neutral ? '' : '-'}$${abs} vs prev`, positive, neutral };
+  const abs = billingUSD(Math.abs(diff));
+  return { text: `${positive && !neutral ? '+' : neutral ? '' : '-'}${abs} vs prev`, positive, neutral };
 }
 
 function percentChangeDelta(cur: number, prev: number): Delta {
@@ -337,23 +338,30 @@ export default function DashboardPage() {
 
   useEffect(() => {
     const query = buildQuery(periodMode, customFrom, customTo, projectId);
-    if (!query) return; // custom mode but dates not filled yet
+    setStats(null);
+    if (!query) return;
+    const controller = new AbortController();
     axiosServices
-      .get<DashboardStats>(`/api/v1/stats/dashboard${query}`)
+      .get<DashboardStats>(`/api/v1/stats/dashboard${query}`, { signal: controller.signal })
       .then((res) => setStats(res.data))
       .catch(() => {});
+    return () => controller.abort();
   }, [periodMode, customFrom, customTo, projectId]);
 
   useEffect(() => {
     const qs = projectId ? `?project_id=${projectId}` : '';
+    const controller = new AbortController();
+    setRecentRequests([]);
+    setTopRoutes([]);
     axiosServices
-      .get<RecentRequest[]>(`/api/v1/stats/recent-requests${qs}`)
+      .get<RecentRequest[]>(`/api/v1/stats/recent-requests${qs}`, { signal: controller.signal })
       .then((res) => setRecentRequests(res.data))
       .catch(() => {});
     axiosServices
-      .get<TopRoute[]>(`/api/v1/stats/top-routes${qs}`)
+      .get<TopRoute[]>(`/api/v1/stats/top-routes${qs}`, { signal: controller.signal })
       .then((res) => setTopRoutes(res.data))
       .catch(() => {});
+    return () => controller.abort();
   }, [projectId]);
 
   useEffect(() => {
@@ -372,7 +380,7 @@ export default function DashboardPage() {
   const p = stats?.period;
   const pp = stats?.previous_period;
 
-  const earningsFormatted = `$${(p?.total_earnings_usd ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const earningsFormatted = billingUSD(p?.total_earnings_usd);
   const periodLabel = p ? fmtDateRange(p.range.from, p.range.to) : null;
 
   const revenueD = p && pp ? currencyDelta(p.total_earnings_usd, pp.total_earnings_usd) : { text: '—', positive: true, neutral: true };
@@ -459,21 +467,21 @@ export default function DashboardPage() {
 
       {/* ── Stat cards ── */}
       <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-        <StatCard label="Revenue" value={earningsFormatted} delta={revenueD} />
+        <StatCard label="Confirmed revenue" value={earningsFormatted} delta={revenueD} />
       </Grid>
       <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-        <StatCard label="Total Requests" value={p?.total_requests ?? 0} delta={requestsD} />
+        <StatCard label="HTTP attempts" value={p?.total_requests ?? '???'} delta={requestsD} />
       </Grid>
       <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-        <StatCard label="Success Rate" value={p ? `${p.success_rate.toFixed(1)}%` : '—'} delta={successD} />
+        <StatCard label="Paid attempts" value={p ? `${p.success_rate.toFixed(1)}%` : '—'} delta={successD} />
       </Grid>
       <Grid size={{ xs: 12, sm: 6, lg: 3 }}>
-        <StatCard label="Active Routes" value={p?.total_routes ?? 0} delta={routesD} />
+        <StatCard label="Active Routes" value={p?.total_routes ?? '???'} delta={routesD} />
       </Grid>
 
       {/* ── Chart + Proxy Status ── */}
       <Grid size={{ xs: 12 }}>
-        <MainCard border boxShadow title="Traffic & Revenue" sx={{ height: '100%' }}>
+        <MainCard border boxShadow title="Traffic & confirmed revenue" sx={{ height: '100%' }}>
           <RequestsAndEarnings periodMode={periodMode} customFrom={customFrom} customTo={customTo} projectId={projectId} />
         </MainCard>
       </Grid>
@@ -522,9 +530,9 @@ export default function DashboardPage() {
               <TableHead>
                 <TableRow>
                   <TableCell>Route</TableCell>
-                  <TableCell align="right">Price (USDC)</TableCell>
+                  <TableCell align="right">Price (USD)</TableCell>
                   <TableCell align="right">Requests</TableCell>
-                  <TableCell align="right">Revenue (USDC)</TableCell>
+                  <TableCell align="right">Confirmed (USD)</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
@@ -533,9 +541,7 @@ export default function DashboardPage() {
                     <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>{row.path_pattern}</TableCell>
                     <TableCell align="right">{row.price_usd ? `$${row.price_usd}` : '—'}</TableCell>
                     <TableCell align="right">{row.total_requests.toLocaleString()}</TableCell>
-                    <TableCell align="right">
-                      ${row.revenue_usd.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                    </TableCell>
+                    <TableCell align="right">{billingUSD(row.revenue_usd)}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -550,7 +556,7 @@ export default function DashboardPage() {
           boxShadow
           title="Recent Requests"
           secondary={
-            <Button component={RouterLink} to="/stats" size="small" endIcon={<ArrowForwardIcon />} sx={{ fontSize: 12 }}>
+            <Button component={RouterLink} to="/requests" size="small" endIcon={<ArrowForwardIcon />} sx={{ fontSize: 12 }}>
               View all
             </Button>
           }
@@ -582,7 +588,7 @@ export default function DashboardPage() {
                     </TableCell>
                     <TableCell sx={{ fontSize: 12 }}>{row.payment_channel ?? '—'}</TableCell>
                     <TableCell align="right" sx={{ fontFamily: 'monospace', fontSize: 12 }}>
-                      {row.amount_usd ? `$${row.amount_usd}` : '—'}
+                      {row.amount_usd ? billingUSD(row.amount_usd) : '—'}
                     </TableCell>
                   </TableRow>
                 ))}

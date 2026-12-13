@@ -48,7 +48,7 @@ SELECT
     date_trunc('hour', created_at) - (EXTRACT(HOUR FROM created_at)::INT % 2) * INTERVAL '1 hour' AS bucket,
     COUNT(*)::BIGINT                                                                                AS total_requests,
     COALESCE(SUM(amount_usd) FILTER (WHERE payment_completed = TRUE), 0)::FLOAT8                  AS total_earnings_usd
-FROM request_logs
+FROM request_accounting request_logs
 WHERE created_at >= $1 AND created_at < $2
 GROUP BY 1
 ORDER BY 1
@@ -59,7 +59,7 @@ SELECT
     date_trunc('hour', created_at) - (EXTRACT(HOUR FROM created_at)::INT % 2) * INTERVAL '1 hour' AS bucket,
     COUNT(*)::BIGINT                                                                                AS total_requests,
     COALESCE(SUM(amount_usd) FILTER (WHERE payment_completed = TRUE), 0)::FLOAT8                  AS total_earnings_usd
-FROM request_logs
+FROM request_accounting request_logs
 WHERE created_at >= $1 AND created_at < $2 AND project_id = $3
 GROUP BY 1
 ORDER BY 1
@@ -70,7 +70,7 @@ SELECT
     date_trunc('hour', rl.created_at) - (EXTRACT(HOUR FROM rl.created_at)::INT % 2) * INTERVAL '1 hour' AS bucket,
     COUNT(*)::BIGINT                                                                                AS total_requests,
     COALESCE(SUM(rl.amount_usd) FILTER (WHERE rl.payment_completed = TRUE), 0)::FLOAT8            AS total_earnings_usd
-FROM request_logs rl
+FROM request_accounting rl
 JOIN projects p ON p.id = rl.project_id
 WHERE rl.created_at >= $1 AND rl.created_at < $2 AND p.owner_user_id = $3
 GROUP BY 1
@@ -82,7 +82,7 @@ SELECT
     DATE(created_at)                                                                                   AS day,
     COUNT(*)::BIGINT                                                                                   AS total_requests,
     COALESCE(SUM(amount_usd) FILTER (WHERE payment_completed = TRUE), 0)::FLOAT8                      AS total_earnings_usd
-FROM request_logs
+FROM request_accounting request_logs
 WHERE created_at >= $1 AND created_at < $2 AND project_id = $3
 GROUP BY DATE(created_at)
 ORDER BY DATE(created_at)
@@ -114,7 +114,7 @@ SELECT
             * 100.0
             / (COUNT(*) FILTER (WHERE payment_required = TRUE AND created_at >= $3 AND created_at < $1))::FLOAT8
     END::FLOAT8 AS prev_success_rate
-FROM request_logs
+FROM request_accounting request_logs
 WHERE project_id = $4 AND created_at >= $3 AND created_at < $2
 `
 
@@ -545,12 +545,7 @@ func toRecentItem(id uuid.UUID, path, method string, createdAt pgtype.Timestamp,
 	if paymentChannel.Valid {
 		item.PaymentChannel = &paymentChannel.String
 	}
-	if amountUsd.Valid {
-		if f, err := amountUsd.Float64Value(); err == nil && f.Valid {
-			s := fmt.Sprintf("%.4f", f.Float64)
-			item.AmountUsd = &s
-		}
-	}
+	item.AmountUsd = pgNumericToStringPtr(amountUsd)
 	return item
 }
 

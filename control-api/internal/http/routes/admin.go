@@ -114,6 +114,7 @@ func registerProjectPaymentMethodRoutes(api *gin.RouterGroup, h *handlers.Handle
 func registerLogsRoutes(api *gin.RouterGroup, h *handlers.Handler) {
 	logs := api.Group("/request-logs")
 	logs.GET("", h.ListRequestLogs)
+	logs.GET("/reconciliation", h.ListSettlementReview)
 	logs.GET("/:id", h.GetRequestLog)
 	logs.GET("/:id/events", h.ListRequestEvents)
 }

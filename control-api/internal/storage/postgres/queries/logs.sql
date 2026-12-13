@@ -7,7 +7,7 @@ INSERT INTO request_logs (
     payment_channel_id, payment_channel_asset_id,
     amount_usd,
     upstream_url, upstream_status_code, upstream_response_time_ms,
-    final_status_code, error_type, error_message
+    final_status_code, error_type, error_message, settlement_state, settlement, settlement_usd
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9,
@@ -16,8 +16,9 @@ INSERT INTO request_logs (
     $14, $15,
     $16,
     $17, $18, $19,
-    $20, $21, $22
+    $20, $21, $22, $23, $24, $25
 )
+ON CONFLICT DO NOTHING
 RETURNING *;
 
 -- name: UpdateRequestLog :one
@@ -38,7 +39,7 @@ SET status                    = $2,
     error_type                = COALESCE($15, error_type),
     error_message             = COALESCE($16, error_message),
     updated_at                = CURRENT_TIMESTAMP
-WHERE id = $1
+WHERE id = $1 AND settlement_state = 'legacy'
 RETURNING *;
 
 -- name: GetRequestLog :one
@@ -76,7 +77,7 @@ SELECT
     )::INTEGER                AS status_code,
     pm.protocol               AS payment_channel,
     rl.amount_usd
-FROM request_logs rl
+FROM request_accounting rl
 LEFT JOIN payment_methods pm ON pm.id = rl.payment_channel_id
 ORDER BY rl.created_at DESC
 LIMIT 5;
@@ -92,7 +93,7 @@ SELECT
     )::INTEGER                AS status_code,
     pm.protocol               AS payment_channel,
     rl.amount_usd
-FROM request_logs rl
+FROM request_accounting rl
 LEFT JOIN payment_methods pm ON pm.id = rl.payment_channel_id
 WHERE rl.project_id = $1
 ORDER BY rl.created_at DESC
@@ -109,7 +110,7 @@ SELECT
     )::INTEGER                AS status_code,
     pm.protocol               AS payment_channel,
     rl.amount_usd
-FROM request_logs rl
+FROM request_accounting rl
 JOIN projects p ON p.id = rl.project_id
 LEFT JOIN payment_methods pm ON pm.id = rl.payment_channel_id
 WHERE p.owner_user_id = $1

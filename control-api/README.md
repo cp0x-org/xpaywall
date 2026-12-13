@@ -87,6 +87,17 @@ sqlc generate
 
 Handlers live in `internal/http/handlers/`. JWT middleware is in `internal/http/middleware/jwt.go`; API-key middleware in `internal/http/middleware/apikey.go`.
 
+## Confirmed billings
+
+Only unique, confirmed transfers contribute to billing totals. Delivery and
+payment can have different outcomes. See [settlement accounting](../docs/settlement-accounting.md)
+for rollout order and the interpretation of older records.
+
+For a project you own, `GET /api/v1/request-logs/reconciliation?project_id=<uuid>`
+returns payment evidence gaps, duplicates, conflicting receipts and paid
+delivery failures. Use `limit` and `offset` to page through the results.
+The operation never changes a log or submits a payment.
+
 ## Test and lint
 
 ```bash
@@ -95,6 +106,10 @@ go test ./internal/http/...      # single package
 go test -run TestFooBar ./...    # single test
 golangci-lint run
 ```
+
+For receipt integration tests, set `CONTROL_TEST_DSN` to a separate PostgreSQL
+test database migrated through version 15. Run `go test -race ./...`. Integration
+tests skip when no test database is supplied.
 
 ## Swagger
 

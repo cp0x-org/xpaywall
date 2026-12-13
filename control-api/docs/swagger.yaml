@@ -340,6 +340,10 @@ definitions:
         type: string
       request_id:
         type: string
+      settlement:
+        $ref: '#/definitions/handlers.transferReceipt'
+      settlement_state:
+        type: string
       status:
         type: string
       upstream_response_time_ms:
@@ -710,6 +714,10 @@ definitions:
         type: string
       request_id:
         type: string
+      settlement:
+        $ref: '#/definitions/handlers.transferReceipt'
+      settlement_state:
+        type: string
       status:
         type: string
       updated_at:
@@ -723,6 +731,29 @@ definitions:
       user_agent:
         type: string
     type: object
+  handlers.reviewItem:
+    properties:
+      amount_usd:
+        type: string
+      created_at:
+        type: string
+      final_status_code:
+        type: integer
+      id:
+        type: string
+      project_id:
+        type: string
+      reason:
+        type: string
+      request_id:
+        type: string
+      settlement:
+        $ref: '#/definitions/handlers.transferReceipt'
+      settlement_state:
+        type: string
+      upstream_status_code:
+        type: integer
+    type: object
   handlers.topRouteItem:
     properties:
       path_pattern:
@@ -734,9 +765,28 @@ definitions:
       total_requests:
         type: integer
     type: object
+  handlers.transferReceipt:
+    properties:
+      amount:
+        type: string
+      asset:
+        type: string
+      network:
+        type: string
+      protocol:
+        type: string
+      recipient:
+        type: string
+      reference:
+        type: string
+      scheme:
+        type: string
+    type: object
   handlers.updateFacilitatorRequest:
     properties:
       enabled:
+        type: boolean
+      is_global:
         type: boolean
       name:
         type: string
@@ -766,6 +816,8 @@ definitions:
         type: string
       decimals:
         type: integer
+      is_global:
+        type: boolean
       symbol:
         type: string
     type: object
@@ -776,6 +828,8 @@ definitions:
       code:
         type: string
       enabled:
+        type: boolean
+      is_global:
         type: boolean
       method:
         type: string
@@ -1997,6 +2051,48 @@ paths:
       security:
       - BearerAuth: []
       summary: List request events
+      tags:
+      - request-logs
+  /api/v1/request-logs/reconciliation:
+    get:
+      parameters:
+      - description: Project ID
+        in: query
+        name: project_id
+        required: true
+        type: string
+      - description: Rows per page, 1 to 200
+        in: query
+        name: limit
+        type: integer
+      - description: Rows to skip
+        in: query
+        name: offset
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handlers.reviewItem'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handlers.errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handlers.errorResponse'
+        "403":
+          description: Forbidden
+          schema:
+            $ref: '#/definitions/handlers.errorResponse'
+      security:
+      - BearerAuth: []
+      summary: List payment and delivery exceptions for a project
       tags:
       - request-logs
   /api/v1/stats/daily:

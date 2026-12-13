@@ -13,6 +13,7 @@ import Typography from '@mui/material/Typography';
 
 // project imports
 import RequestsTableHeader from './RequestsTableHeader';
+import { billingUSD } from 'utils/billing';
 
 // types
 import { ArrangementOrder, KeyedObject } from 'types';
@@ -67,6 +68,25 @@ function statusColor(code?: number): 'success' | 'warning' | 'error' | 'default'
   if (code < 300) return 'success';
   if (code < 500) return 'warning';
   return 'error';
+}
+
+function paymentLabel(row: RequestLog) {
+  switch (row.settlement_state) {
+    case 'confirmed':
+      return row.payment_completed ? 'Confirmed' : 'Unverified';
+    case 'conflict':
+      return 'Conflict';
+    case 'duplicate':
+      return 'Duplicate';
+    case 'required':
+      return 'Required';
+    case 'not_required':
+      return 'Free';
+    case 'skipped':
+      return 'Not settled';
+    default:
+      return row.payment_required || row.payment_completed ? 'Unverified' : 'Free';
+  }
 }
 
 export default function RequestsTable({ rows }: { rows: RequestLog[] }) {
@@ -145,25 +165,30 @@ export default function RequestsTable({ rows }: { rows: RequestLog[] }) {
                   </TableCell>
 
                   <TableCell align="right">
-                    {row.payment_completed ? (
-                      <Chip label="Paid" size="small" color="success" sx={{ fontWeight: 600, fontSize: 11 }} />
-                    ) : row.payment_required ? (
-                      <Chip label="Required" size="small" color="warning" sx={{ fontWeight: 600, fontSize: 11 }} />
-                    ) : (
-                      <Typography variant="caption" color="text.disabled">
-                        —
-                      </Typography>
-                    )}
+                    <Tooltip
+                      title={
+                        row.settlement
+                          ? [row.settlement.protocol, row.settlement.network, row.settlement.reference].join(' · ')
+                          : row.request_id
+                      }
+                    >
+                      <Chip
+                        label={paymentLabel(row)}
+                        size="small"
+                        color={paymentLabel(row) === 'Confirmed' ? 'success' : paymentLabel(row) === 'Free' ? 'default' : 'warning'}
+                        sx={{ fontWeight: 600, fontSize: 11 }}
+                      />
+                    </Tooltip>
+                    {paymentLabel(row) === 'Confirmed' &&
+                      ((row.final_status_code ?? 0) >= 400 || (row.upstream_status_code ?? 0) >= 400) && (
+                        <Typography display="block" variant="caption" color="error">
+                          Delivery failed
+                        </Typography>
+                      )}
                   </TableCell>
 
-                  <TableCell align="right" sx={{ fontFamily: 'monospace', fontSize: '0.82rem' }}>
-                    {row.amount_usd ? (
-                      `$${parseFloat(row.amount_usd).toFixed(4)}`
-                    ) : (
-                      <Typography variant="caption" color="text.disabled">
-                        —
-                      </Typography>
-                    )}
+                  <TableCell data-billing align="right" sx={{ fontFamily: 'monospace', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+                    {paymentLabel(row) === 'Confirmed' ? billingUSD(row.amount_usd) : '—'}
                   </TableCell>
 
                   <TableCell align="right" sx={{ fontSize: '0.82rem' }}>

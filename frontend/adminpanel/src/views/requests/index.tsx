@@ -42,7 +42,10 @@ export default function RequestsPage() {
         r.path.toLowerCase().includes(q) ||
         r.method.toLowerCase().includes(q) ||
         (r.client_ip ?? '').toLowerCase().includes(q) ||
-        (r.status ?? '').toLowerCase().includes(q)
+        (r.status ?? '').toLowerCase().includes(q) ||
+        (r.settlement_state ?? '').toLowerCase().includes(q) ||
+        (r.settlement?.reference ?? '').toLowerCase().includes(q) ||
+        r.request_id.toLowerCase().includes(q)
     );
   }, [search, logs]);
 
@@ -54,7 +57,7 @@ export default function RequestsPage() {
           <TextField
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search by path, method, IP…"
+            placeholder="Search requests, status or transaction…"
             size="small"
             sx={{ width: { xs: 1, sm: 320 } }}
             slotProps={{

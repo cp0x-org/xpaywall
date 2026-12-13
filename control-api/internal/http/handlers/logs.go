@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
 	postgres "github.com/cp0x-org/xpaywall/control-api/internal/storage/postgres/generated"
@@ -48,11 +50,11 @@ func pgNumericToStringPtr(n pgtype.Numeric) *string {
 	if !n.Valid {
 		return nil
 	}
-	f8, err := n.Float64Value()
-	if err != nil || !f8.Valid {
+	v, err := n.Value()
+	s, ok := v.(string)
+	if err != nil || !ok {
 		return nil
 	}
-	s := strconv.FormatFloat(f8.Float64, 'f', 8, 64)
 	return &s
 }
 
@@ -69,30 +71,32 @@ func stringPtrToPgNumeric(s *string) pgtype.Numeric {
 // ─── Response types ───────────────────────────────────────────────────────────
 
 type requestLogResponse struct {
-	ID                     uuid.UUID  `json:"id"`
-	ProjectID              uuid.UUID  `json:"project_id"`
-	OutboundRouteID        *uuid.UUID `json:"outbound_route_id,omitempty"`
-	RequestID              string     `json:"request_id"`
-	Method                 string     `json:"method"`
-	Path                   string     `json:"path"`
-	ClientIP               *string    `json:"client_ip,omitempty"`
-	UserAgent              *string    `json:"user_agent,omitempty"`
-	Status                 string     `json:"status"`
-	PaymentRequired        bool       `json:"payment_required"`
-	PaymentRequestedAt     *time.Time `json:"payment_requested_at,omitempty"`
-	PaymentCompleted       bool       `json:"payment_completed"`
-	PaymentCompletedAt     *time.Time `json:"payment_completed_at,omitempty"`
-	PaymentChannelID       *uuid.UUID `json:"payment_channel_id,omitempty"`
-	PaymentChannelAssetID  *uuid.UUID `json:"payment_channel_asset_id,omitempty"`
-	AmountUSD              *string    `json:"amount_usd,omitempty"`
-	UpstreamURL            *string    `json:"upstream_url,omitempty"`
-	UpstreamStatusCode     *int32     `json:"upstream_status_code,omitempty"`
-	UpstreamResponseTimeMs *int32     `json:"upstream_response_time_ms,omitempty"`
-	FinalStatusCode        *int32     `json:"final_status_code,omitempty"`
-	ErrorType              *string    `json:"error_type,omitempty"`
-	ErrorMessage           *string    `json:"error_message,omitempty"`
-	CreatedAt              time.Time  `json:"created_at"`
-	UpdatedAt              time.Time  `json:"updated_at"`
+	SettlementState        string           `json:"settlement_state"`
+	Settlement             *transferReceipt `json:"settlement,omitempty"`
+	ID                     uuid.UUID        `json:"id"`
+	ProjectID              uuid.UUID        `json:"project_id"`
+	OutboundRouteID        *uuid.UUID       `json:"outbound_route_id,omitempty"`
+	RequestID              string           `json:"request_id"`
+	Method                 string           `json:"method"`
+	Path                   string           `json:"path"`
+	ClientIP               *string          `json:"client_ip,omitempty"`
+	UserAgent              *string          `json:"user_agent,omitempty"`
+	Status                 string           `json:"status"`
+	PaymentRequired        bool             `json:"payment_required"`
+	PaymentRequestedAt     *time.Time       `json:"payment_requested_at,omitempty"`
+	PaymentCompleted       bool             `json:"payment_completed"`
+	PaymentCompletedAt     *time.Time       `json:"payment_completed_at,omitempty"`
+	PaymentChannelID       *uuid.UUID       `json:"payment_channel_id,omitempty"`
+	PaymentChannelAssetID  *uuid.UUID       `json:"payment_channel_asset_id,omitempty"`
+	AmountUSD              *string          `json:"amount_usd,omitempty"`
+	UpstreamURL            *string          `json:"upstream_url,omitempty"`
+	UpstreamStatusCode     *int32           `json:"upstream_status_code,omitempty"`
+	UpstreamResponseTimeMs *int32           `json:"upstream_response_time_ms,omitempty"`
+	FinalStatusCode        *int32           `json:"final_status_code,omitempty"`
+	ErrorType              *string          `json:"error_type,omitempty"`
+	ErrorMessage           *string          `json:"error_message,omitempty"`
+	CreatedAt              time.Time        `json:"created_at"`
+	UpdatedAt              time.Time        `json:"updated_at"`
 }
 
 type requestEventResponse struct {
@@ -116,11 +120,13 @@ func toRequestLogResponse(r postgres.RequestLog) requestLogResponse {
 		Status:                 r.Status,
 		PaymentRequired:        r.PaymentRequired,
 		PaymentRequestedAt:     pgTimestampToPtr(r.PaymentRequestedAt),
-		PaymentCompleted:       r.PaymentCompleted,
-		PaymentCompletedAt:     pgTimestampToPtr(r.PaymentCompletedAt),
+		SettlementState:        r.SettlementState,
+		Settlement:             decodeReceipt(r.Settlement),
+		PaymentCompleted:       r.SettlementState == confirmedState,
+		PaymentCompletedAt:     completionTime(&r),
 		PaymentChannelID:       r.PaymentChannelID,
 		PaymentChannelAssetID:  r.PaymentChannelAssetID,
-		AmountUSD:              pgNumericToStringPtr(r.AmountUsd),
+		AmountUSD:              pgNumericToStringPtr(r.SettlementUsd),
 		UpstreamURL:            r.UpstreamUrl,
 		UpstreamStatusCode:     pgInt4ToPtr(r.UpstreamStatusCode),
 		UpstreamResponseTimeMs: pgInt4ToPtr(r.UpstreamResponseTimeMs),
@@ -179,7 +185,7 @@ func (h *Handler) ListRequestLogs(c *gin.Context) {
 	if pid := c.Query("project_id"); pid != "" {
 		id, err := uuid.Parse(pid)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid project_id"})
+			c.JSON(http.StatusBadRequest, errorResponse{Error: invalidLogProject})
 			return
 		}
 		if !h.requireProjectOwner(c, id) {
@@ -246,28 +252,30 @@ func (h *Handler) GetRequestLog(c *gin.Context) {
 }
 
 type createRequestLogRequest struct {
-	ID                     *uuid.UUID `json:"id"`
-	ProjectID              uuid.UUID  `json:"project_id" binding:"required"`
-	OutboundRouteID        *uuid.UUID `json:"outbound_route_id"`
-	RequestID              string     `json:"request_id" binding:"required"`
-	Method                 string     `json:"method" binding:"required"`
-	Path                   string     `json:"path" binding:"required"`
-	ClientIP               *string    `json:"client_ip"`
-	UserAgent              *string    `json:"user_agent"`
-	Status                 string     `json:"status" binding:"required"`
-	PaymentRequired        bool       `json:"payment_required"`
-	PaymentRequestedAt     *time.Time `json:"payment_requested_at"`
-	PaymentCompleted       bool       `json:"payment_completed"`
-	PaymentCompletedAt     *time.Time `json:"payment_completed_at"`
-	PaymentChannelID       *uuid.UUID `json:"payment_channel_id"`
-	PaymentChannelAssetID  *uuid.UUID `json:"payment_channel_asset_id"`
-	AmountUSD              *string    `json:"amount_usd"`
-	UpstreamURL            *string    `json:"upstream_url"`
-	UpstreamStatusCode     *int32     `json:"upstream_status_code"`
-	UpstreamResponseTimeMs *int32     `json:"upstream_response_time_ms"`
-	FinalStatusCode        *int32     `json:"final_status_code"`
-	ErrorType              *string    `json:"error_type"`
-	ErrorMessage           *string    `json:"error_message"`
+	SettlementState        string           `json:"settlement_state"`
+	Settlement             *transferReceipt `json:"settlement,omitempty"`
+	ID                     *uuid.UUID       `json:"id"`
+	ProjectID              uuid.UUID        `json:"project_id" binding:"required"`
+	OutboundRouteID        *uuid.UUID       `json:"outbound_route_id"`
+	RequestID              string           `json:"request_id" binding:"required"`
+	Method                 string           `json:"method" binding:"required"`
+	Path                   string           `json:"path" binding:"required"`
+	ClientIP               *string          `json:"client_ip"`
+	UserAgent              *string          `json:"user_agent"`
+	Status                 string           `json:"status" binding:"required"`
+	PaymentRequired        bool             `json:"payment_required"`
+	PaymentRequestedAt     *time.Time       `json:"payment_requested_at"`
+	PaymentCompleted       bool             `json:"payment_completed"`
+	PaymentCompletedAt     *time.Time       `json:"payment_completed_at"`
+	PaymentChannelID       *uuid.UUID       `json:"payment_channel_id"`
+	PaymentChannelAssetID  *uuid.UUID       `json:"payment_channel_asset_id"`
+	AmountUSD              *string          `json:"amount_usd"`
+	UpstreamURL            *string          `json:"upstream_url"`
+	UpstreamStatusCode     *int32           `json:"upstream_status_code"`
+	UpstreamResponseTimeMs *int32           `json:"upstream_response_time_ms"`
+	FinalStatusCode        *int32           `json:"final_status_code"`
+	ErrorType              *string          `json:"error_type"`
+	ErrorMessage           *string          `json:"error_message"`
 }
 
 // CreateRequestLog creates a new request log entry (internal — called by xgateway).
@@ -291,7 +299,7 @@ func (h *Handler) CreateRequestLog(c *gin.Context) {
 	if req.ID != nil {
 		id = *req.ID
 	}
-	row, err := h.q.CreateRequestLog(c.Request.Context(), postgres.CreateRequestLogParams{
+	args := postgres.CreateRequestLogParams{
 		ID:                     id,
 		ProjectID:              req.ProjectID,
 		OutboundRouteID:        req.OutboundRouteID,
@@ -314,9 +322,19 @@ func (h *Handler) CreateRequestLog(c *gin.Context) {
 		FinalStatusCode:        int32PtrToPgInt4(req.FinalStatusCode),
 		ErrorType:              ptrToPgText(req.ErrorType),
 		ErrorMessage:           req.ErrorMessage,
-	})
+	}
+	ctx := c.Request.Context()
+	if err := h.bindReceipt(ctx, &req, &args); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to validate settlement"})
+		return
+	}
+	row, err := h.insertAttempt(ctx, &args)
+	if errors.Is(err, errAttemptConflict) {
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+		return
+	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to store request"})
 		return
 	}
 	c.JSON(http.StatusCreated, toRequestLogResponse(row))
@@ -381,6 +399,10 @@ func (h *Handler) UpdateRequestLog(c *gin.Context) {
 		ErrorType:              ptrToPgText(req.ErrorType),
 		ErrorMessage:           req.ErrorMessage,
 	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		c.JSON(http.StatusConflict, gin.H{"error": "only existing legacy requests can be updated"})
+		return
+	}
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

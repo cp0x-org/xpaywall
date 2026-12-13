@@ -5,7 +5,7 @@ SELECT
     COUNT(rl.id)::BIGINT                                                                        AS total_requests,
     COALESCE(SUM(rl.amount_usd) FILTER (WHERE rl.payment_completed = TRUE), 0)::FLOAT8         AS revenue_usd
 FROM routes r
-JOIN request_logs rl ON rl.outbound_route_id = r.id
+JOIN request_accounting rl ON rl.outbound_route_id = r.id
 GROUP BY r.id, r.path_pattern, r.price_usd
 ORDER BY total_requests DESC
 LIMIT 5;
@@ -17,7 +17,7 @@ SELECT
     COUNT(rl.id)::BIGINT                                                                        AS total_requests,
     COALESCE(SUM(rl.amount_usd) FILTER (WHERE rl.payment_completed = TRUE), 0)::FLOAT8         AS revenue_usd
 FROM routes r
-JOIN request_logs rl ON rl.outbound_route_id = r.id
+JOIN request_accounting rl ON rl.outbound_route_id = r.id
 WHERE r.project_id = $1
 GROUP BY r.id, r.path_pattern, r.price_usd
 ORDER BY total_requests DESC
@@ -31,7 +31,7 @@ SELECT
     COALESCE(SUM(rl.amount_usd) FILTER (WHERE rl.payment_completed = TRUE), 0)::FLOAT8         AS revenue_usd
 FROM routes r
 JOIN projects p ON p.id = r.project_id
-JOIN request_logs rl ON rl.outbound_route_id = r.id
+JOIN request_accounting rl ON rl.outbound_route_id = r.id
 WHERE p.owner_user_id = $1
 GROUP BY r.id, r.path_pattern, r.price_usd
 ORDER BY total_requests DESC
@@ -43,7 +43,7 @@ SELECT
     DATE(created_at)                                                        AS day,
     COUNT(*)::BIGINT                                                        AS total_requests,
     COALESCE(SUM(amount_usd) FILTER (WHERE payment_completed = TRUE), 0)::FLOAT8 AS total_earnings_usd
-FROM request_logs
+FROM request_accounting request_logs
 WHERE created_at >= $1
   AND created_at <  $2
 GROUP BY DATE(created_at)
@@ -54,7 +54,7 @@ SELECT
     DATE(rl.created_at)                                                        AS day,
     COUNT(*)::BIGINT                                                           AS total_requests,
     COALESCE(SUM(rl.amount_usd) FILTER (WHERE rl.payment_completed = TRUE), 0)::FLOAT8 AS total_earnings_usd
-FROM request_logs rl
+FROM request_accounting rl
 JOIN projects p ON p.id = rl.project_id
 WHERE p.owner_user_id = @owner
   AND rl.created_at >= @period_start
@@ -102,7 +102,7 @@ SELECT
             * 100.0
             / (COUNT(*) FILTER (WHERE request_logs.payment_required = TRUE AND request_logs.created_at >= @prev_start AND request_logs.created_at < @period_start))::FLOAT8
     END::FLOAT8                                                                                                               AS prev_success_rate
-FROM request_logs
+FROM request_accounting request_logs
 WHERE request_logs.created_at >= @prev_start AND request_logs.created_at < @period_end;
 
 -- name: GetDashboardStatsByOwner :one
@@ -145,6 +145,6 @@ SELECT
             * 100.0
             / (COUNT(*) FILTER (WHERE request_logs.payment_required = TRUE AND request_logs.created_at >= @prev_start AND request_logs.created_at < @period_start))::FLOAT8
     END::FLOAT8                                                                                                               AS prev_success_rate
-FROM request_logs
+FROM request_accounting request_logs
 JOIN projects pj ON pj.id = request_logs.project_id
 WHERE pj.owner_user_id = @owner AND request_logs.created_at >= @prev_start AND request_logs.created_at < @period_end;

@@ -105,6 +105,22 @@ type ProjectRoutesSetting struct {
 	UpdatedAt       pgtype.Timestamp
 }
 
+type RequestAccounting struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	OutboundRouteID    *uuid.UUID
+	RequestID          string
+	Method             string
+	Path               string
+	CreatedAt          pgtype.Timestamp
+	UpstreamStatusCode pgtype.Int4
+	FinalStatusCode    pgtype.Int4
+	PaymentChannelID   *uuid.UUID
+	PaymentRequired    bool
+	PaymentCompleted   bool
+	AmountUsd          pgtype.Numeric
+}
+
 type RequestEvent struct {
 	ID           uuid.UUID
 	RequestLogID uuid.UUID
@@ -138,6 +154,9 @@ type RequestLog struct {
 	ErrorMessage           *string
 	CreatedAt              pgtype.Timestamp
 	UpdatedAt              pgtype.Timestamp
+	SettlementState        string
+	Settlement             []byte
+	SettlementUsd          pgtype.Numeric
 }
 
 type Route struct {
@@ -166,6 +185,19 @@ type RouteDailyStat struct {
 	AvgResponseTimeMs     pgtype.Int4
 	CreatedAt             pgtype.Timestamp
 	UpdatedAt             pgtype.Timestamp
+}
+
+type SettlementReview struct {
+	ID                 uuid.UUID
+	ProjectID          uuid.UUID
+	RequestID          string
+	CreatedAt          pgtype.Timestamp
+	SettlementState    string
+	UpstreamStatusCode pgtype.Int4
+	FinalStatusCode    pgtype.Int4
+	Settlement         []byte
+	SettlementUsd      pgtype.Numeric
+	Reason             string
 }
 
 type User struct {

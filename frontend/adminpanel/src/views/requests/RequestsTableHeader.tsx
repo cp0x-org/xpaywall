@@ -16,7 +16,7 @@ const headCells: HeadCell[] = [
   { id: 'method', numeric: false, label: 'Method' },
   { id: 'path', numeric: false, label: 'Path' },
   { id: 'final_status_code', numeric: true, label: 'Status' },
-  { id: 'payment_completed', numeric: false, label: 'Payment' },
+  { id: 'settlement_state', numeric: false, label: 'Settlement' },
   { id: 'amount_usd', numeric: true, label: 'Amount (USD)' },
   { id: 'upstream_response_time_ms', numeric: true, label: 'Response Time' },
   { id: 'client_ip', numeric: false, label: 'Client IP' }
