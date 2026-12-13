@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -223,6 +224,44 @@ func TestMalformedRpcDoesNotResolveTempo(t *testing.T) {
 		err := tx.QueryRow(t.Context(), `SELECT billing_network('mpp',NULL,jsonb_build_object('network',$1::text,'rpc_url',$2::text)) IS NOT NULL`, mainTempoNetwork, endpoint).Scan(&valid)
 		if err != nil || valid {
 			t.Errorf("accepted malformed RPC endpoint, error=%v", err)
+		}
+	}
+}
+
+// Use net/url as the same parsing boundary as the gateway. In addition
+// the configured port must name a usable service.
+func TestTempoRPCAuthority(t *testing.T) {
+	_, tx, _ := billingTx(t)
+	for i, tc := range []struct {
+		endpoint string
+		valid    bool
+	}{
+		{"http://[fe80::1%25eth0]:8545", true},
+		{"http://[fe80::1%25eth%200]:8545/path?q=t", true},
+		{"http://[2001:db8::1]", true},
+		{"https://[::ffff:192.0.2.5]:443/", true},
+		{"https://user%7Cdemo@rpc.tempo.xyz", true},
+		{"https://test@name@rpc.tempo.xyz:443", true},
+		{"https://example.org/p%20q", true},
+		{"https://user|demo@rpc.tempo.xyz", false},
+		{"http://[fe80::1%25]:8545", false},
+		{"http://[fe80::1%eth0]:8545", false},
+		{"http://[fe80::1%25eth%0a]:8545", false},
+		{"http://[ff::1::2]:8545", false},
+		{"http://[127.0.0.1]:8545", false},
+		{"https://foo|bar.invalid", false},
+		{"https://eth%41.invalid", false},
+		{"https://rpc.tempo.xyz:0", false},
+		{"https://rpc.tempo.xyz:65536", false},
+		{"https://rpc.tempo.xyz:", false},
+	} {
+		if _, parseErr := url.Parse(tc.endpoint); tc.valid && parseErr != nil {
+			t.Errorf("invalid positive control at index %d", i)
+		}
+		var got string
+		err := tx.QueryRow(t.Context(), `SELECT COALESCE(billing_network('mpp',NULL,jsonb_build_object('network',$1::text,'rpc_url',$2::text)),'')`, mainTempoNetwork, tc.endpoint).Scan(&got)
+		if err != nil || (got == mainTempoNetwork) != tc.valid {
+			t.Errorf("wrong authority decision at index %d, error=%v", i, err)
 		}
 	}
 }

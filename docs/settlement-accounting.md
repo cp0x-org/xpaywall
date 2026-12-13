@@ -91,7 +91,7 @@ unverified claims, delivery failures and the two-hour chart interval.
 Run `go test ./internal/http/handlers -run 'Test(UpgradePopulatedRequestLedger|EmptyLedgerRollback)'`
 from `control-api` with `CONTROL_TEST_DSN` set to an isolated database. The
 tests use separate schemas. They check both a clean rollback and preservation
-of version 14 attempts and version 15 receipts through migrations 16 and 17.
+of version 14 attempts and version 15 receipts through migrations 16, 17 and 18.
 The empty-ledger test downgrades to version 14, then reapplies every step.
 A pre-capture timestamp is compared as the recorded wall clock. An older
 duplicate or conflict keeps the server classification even when the gateway
@@ -105,3 +105,11 @@ result appears under
 `submitted.reported_settlement`, with the reported network and amount beside
 the expected values. The quoted maximum, effective amount and failed
 submission flag are preserved separately. These fields are for investigation only.
+
+A project binding, a route lookup and a receipt lookup all use the same
+network resolver. Migration 18 validates the authority separately from the
+chain selection. It accepts scoped IPv6 literals, validates the optional
+port and inspects only the parsed host for built-in chains. Invalid settings
+resolve to no network. Downgrade restores the previous validator without
+rewriting the original binding. The two services exercise the same authority
+cases in TestTempoRPCAuthority.
