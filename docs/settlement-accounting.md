@@ -91,7 +91,7 @@ unverified claims, delivery failures and the two-hour chart interval.
 Run `go test ./internal/http/handlers -run 'Test(UpgradePopulatedRequestLedger|EmptyLedgerRollback)'`
 from `control-api` with `CONTROL_TEST_DSN` set to an isolated database. The
 tests use separate schemas. They check both a clean rollback and preservation
-of version 14 attempts and version 15 receipts through migrations 16, 17 and 18.
+of version 14 attempts and version 15 receipts across migrations 16 to 19.
 The empty-ledger test downgrades to version 14, then reapplies every step.
 A pre-capture timestamp is compared as the recorded wall clock. An older
 duplicate or conflict keeps the server classification even when the gateway
@@ -112,4 +112,5 @@ chain selection. It accepts scoped IPv6 literals, validates the optional
 port and inspects only the parsed host for built-in chains. Invalid settings
 resolve to no network. Downgrade restores the previous validator without
 rewriting the original binding. The two services exercise the same authority
-cases in TestTempoRPCAuthority.
+cases in TestTempoRPCAuthority. Migration 19 rejects abbreviated embedded
+IPv4 addresses in IPv6 hosts, without examining paths, queries or zones.
