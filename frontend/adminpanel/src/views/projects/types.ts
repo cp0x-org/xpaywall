@@ -30,6 +30,7 @@ export interface ProxyUrl {
 export interface ProjectPaymentMethodConfig {
   method?: string;
   rpc_url?: string;
+  network?: string;
   secret_key?: string;
   [key: string]: unknown;
 }

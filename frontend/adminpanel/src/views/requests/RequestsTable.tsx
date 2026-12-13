@@ -70,6 +70,13 @@ function statusColor(code?: number): 'success' | 'warning' | 'error' | 'default'
   return 'error';
 }
 
+function delivery(row: RequestLog) {
+  if (row.error_type === 'delivery_interrupted' || (row.final_status_code ?? 0) >= 400 || (row.upstream_status_code ?? 0) >= 400) {
+    return 'Delivery failed';
+  }
+  return row.final_status_code == null || row.upstream_status_code == null ? 'Delivery unknown' : null;
+}
+
 function paymentLabel(row: RequestLog) {
   switch (row.settlement_state) {
     case 'confirmed':
@@ -82,6 +89,10 @@ function paymentLabel(row: RequestLog) {
       return 'Required';
     case 'not_required':
       return 'Free';
+    case 'unknown':
+      return 'Unverified';
+    case 'proof':
+      return 'Proof';
     case 'skipped':
       return 'Not settled';
     default:
@@ -159,7 +170,7 @@ export default function RequestsTable({ rows }: { rows: RequestLog[] }) {
                       />
                     ) : (
                       <Typography variant="caption" color="text.disabled">
-                        —
+                        Unknown
                       </Typography>
                     )}
                   </TableCell>
@@ -179,12 +190,11 @@ export default function RequestsTable({ rows }: { rows: RequestLog[] }) {
                         sx={{ fontWeight: 600, fontSize: 11 }}
                       />
                     </Tooltip>
-                    {paymentLabel(row) === 'Confirmed' &&
-                      ((row.final_status_code ?? 0) >= 400 || (row.upstream_status_code ?? 0) >= 400) && (
-                        <Typography display="block" variant="caption" color="error">
-                          Delivery failed
-                        </Typography>
-                      )}
+                    {paymentLabel(row) === 'Confirmed' && delivery(row) && (
+                      <Typography display="block" variant="caption" color="error">
+                        {delivery(row)}
+                      </Typography>
+                    )}
                   </TableCell>
 
                   <TableCell data-billing align="right" sx={{ fontFamily: 'monospace', fontSize: '0.82rem', whiteSpace: 'nowrap' }}>

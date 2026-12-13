@@ -75,7 +75,7 @@ interface RecentRequest {
   path: string;
   method: string;
   created_at: string;
-  status_code: number;
+  status_code: number | null;
   payment_channel: string | null;
   amount_usd: string | null;
 }
@@ -580,7 +580,7 @@ export default function DashboardPage() {
                     <TableCell sx={{ fontFamily: 'monospace', fontSize: 12 }}>{row.path}</TableCell>
                     <TableCell>
                       <Chip
-                        label={row.status_code}
+                        label={row.status_code ?? 'Unknown'}
                         size="small"
                         color={row.status_code === 200 ? 'success' : 'warning'}
                         sx={{ fontWeight: 700, fontSize: 11, height: 20 }}

@@ -11,7 +11,7 @@ export interface RequestLog {
   payment_required: boolean;
   payment_requested_at?: string;
   payment_completed: boolean;
-  settlement_state?: 'legacy' | 'required' | 'not_required' | 'skipped' | 'confirmed' | 'duplicate' | 'conflict' | 'unknown';
+  settlement_state?: 'legacy' | 'required' | 'not_required' | 'skipped' | 'proof' | 'confirmed' | 'duplicate' | 'conflict' | 'unknown';
   settlement?: {
     protocol: string;
     scheme: string;
@@ -20,6 +20,7 @@ export interface RequestLog {
     asset: string;
     recipient: string;
     amount: string;
+    decimals?: number;
   };
   payment_completed_at?: string;
   payment_channel_id?: string;

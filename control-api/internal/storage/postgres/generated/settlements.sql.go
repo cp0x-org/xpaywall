@@ -12,7 +12,7 @@ import (
 )
 
 const findConfirmedTransfer = `-- name: FindConfirmedTransfer :one
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd FROM request_logs
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs
 WHERE settlement_state = 'confirmed'
   AND settlement->>'network' = $1::text
   AND settlement->>'reference' = $2::text
@@ -51,6 +51,8 @@ func (q *Queries) FindConfirmedTransfer(ctx context.Context, arg FindConfirmedTr
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,
@@ -59,7 +61,7 @@ func (q *Queries) FindConfirmedTransfer(ctx context.Context, arg FindConfirmedTr
 }
 
 const listSettlementReview = `-- name: ListSettlementReview :many
-SELECT id, project_id, request_id, created_at, settlement_state, upstream_status_code, final_status_code, settlement, settlement_usd, reason FROM settlement_review
+SELECT id, project_id, request_id, created_at, settlement_state, upstream_status_code, final_status_code, settlement, settlement_usd, reported_route_id, submitted_evidence, reason FROM settlement_review
 WHERE project_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT $3 OFFSET $2
@@ -90,6 +92,8 @@ func (q *Queries) ListSettlementReview(ctx context.Context, arg ListSettlementRe
 			&i.FinalStatusCode,
 			&i.Settlement,
 			&i.SettlementUsd,
+			&i.ReportedRouteID,
+			&i.SubmittedEvidence,
 			&i.Reason,
 		); err != nil {
 			return nil, err
@@ -110,7 +114,7 @@ JOIN payment_methods m ON m.id = ppm.payment_method_id
 JOIN payment_method_assets a ON a.id = ppm.asset_id AND a.payment_method_id = m.id
 WHERE ppm.project_id = $1 AND r.id = $2 AND NOT r.free
   AND m.id = $3 AND a.id = $4 AND m.protocol = $5
-  AND m.caip2_chain_id = $6::text
+  AND billing_network(m.protocol, m.caip2_chain_id, ppm.config) = $6::text
   AND LOWER(a.contract_address) = $7::text
   AND LOWER(ppm.payout_address) = $8::text
   AND LOWER(ppm.scheme) = $9::text
@@ -143,4 +147,22 @@ func (q *Queries) LookupBillingAsset(ctx context.Context, arg LookupBillingAsset
 	var decimals int32
 	err := row.Scan(&decimals)
 	return decimals, err
+}
+
+const validProjectNetwork = `-- name: ValidProjectNetwork :one
+SELECT (m.protocol <> 'mpp' OR
+        billing_network(m.protocol, m.caip2_chain_id, $1::jsonb) IS NOT NULL)::boolean AS valid
+FROM payment_methods m WHERE m.id = $2
+`
+
+type ValidProjectNetworkParams struct {
+	Settings []byte
+	MethodID uuid.UUID
+}
+
+func (q *Queries) ValidProjectNetwork(ctx context.Context, arg ValidProjectNetworkParams) (bool, error) {
+	row := q.db.QueryRow(ctx, validProjectNetwork, arg.Settings, arg.MethodID)
+	var valid bool
+	err := row.Scan(&valid)
+	return valid, err
 }

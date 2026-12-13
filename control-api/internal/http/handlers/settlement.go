@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"math/big"
+	"reflect"
 	"regexp"
 	"strings"
 	"time"
@@ -30,6 +31,7 @@ type transferReceipt struct {
 	Asset     string `json:"asset"`
 	Recipient string `json:"recipient"`
 	Amount    string `json:"amount"`
+	Decimals  *int32 `json:"decimals,omitempty"`
 }
 
 var (
@@ -76,7 +78,64 @@ func hasConfirmation(req *createRequestLogRequest) bool {
 		req.PaymentChannelAssetID != nil && req.OutboundRouteID != nil
 }
 
+// Preserve the submitted claim even if the server later classifies a
+// transfer as unknown, duplicate or conflicting. Times retain nanoseconds.
+type submittedEvidence struct {
+	State       string     `json:"state"`
+	Completed   bool       `json:"completed"`
+	CompletedAt *time.Time `json:"completed_at,omitempty"`
+	RequestedAt *time.Time `json:"requested_at,omitempty"`
+	Status      string     `json:"status"`
+	Amount      *string    `json:"amount_usd,omitempty"`
+	ErrorType   *string    `json:"error_type,omitempty"`
+}
+
+func submitted(data []byte) *submittedEvidence {
+	if len(data) == 0 {
+		return nil
+	}
+	var evidence submittedEvidence
+	if json.Unmarshal(data, &evidence) != nil {
+		return nil
+	}
+	return &evidence
+}
+
+func utcInstant(in *time.Time) *time.Time {
+	if in == nil {
+		return nil
+	}
+	value := in.UTC()
+	return &value
+}
+
+func nonPaymentState(req *createRequestLogRequest) string {
+	if req.PaymentCompleted || req.PaymentCompletedAt != nil || req.Status == "payment_completed" || req.AmountUSD != nil {
+		return unknownState
+	}
+	switch req.SettlementState {
+	case "required", "skipped", "proof":
+		if req.PaymentRequired {
+			return req.SettlementState
+		}
+	case "not_required":
+		if !req.PaymentRequired {
+			return req.SettlementState
+		}
+	}
+	return unknownState
+}
+
 func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest, args *postgres.CreateRequestLogParams) error {
+	original, err := json.Marshal(submittedEvidence{
+		State: req.SettlementState, Completed: req.PaymentCompleted,
+		CompletedAt: utcInstant(req.PaymentCompletedAt), RequestedAt: utcInstant(req.PaymentRequestedAt),
+		Status: req.Status, Amount: req.AmountUSD, ErrorType: req.ErrorType,
+	})
+	if err != nil {
+		return err
+	}
+	args.SubmittedEvidence = original
 	state := req.SettlementState
 	if state == "" && req.Settlement == nil {
 		args.SettlementState = legacyState
@@ -88,12 +147,7 @@ func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest,
 	args.AmountUsd = pgtype.Numeric{}
 	args.SettlementState = unknownState
 	if req.Settlement == nil {
-		switch state {
-		case "required", "skipped", "not_required":
-			if !req.PaymentCompleted {
-				args.SettlementState = state
-			}
-		}
+		args.SettlementState = nonPaymentState(req)
 		return nil
 	}
 	receipt := normalized(req.Settlement)
@@ -105,6 +159,12 @@ func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest,
 	if !hasConfirmation(req) || !receipt.valid() {
 		return nil
 	}
+	return h.recognize(ctx, req, receipt, args)
+}
+
+func (h *Handler) recognize(ctx context.Context, req *createRequestLogRequest,
+	receipt *transferReceipt, args *postgres.CreateRequestLogParams,
+) error {
 	const decimalBase = 10
 	units, ok := new(big.Int).SetString(receipt.Amount, decimalBase)
 	if !ok || units.BitLen() > 256 {
@@ -120,7 +180,7 @@ func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest,
 	if err != nil {
 		return err
 	}
-	if decimals < 0 || decimals > 255 {
+	if decimals < 0 || decimals > 255 || receipt.Decimals == nil || *receipt.Decimals != decimals {
 		return nil
 	}
 	args.SettlementState = confirmedState
@@ -139,11 +199,12 @@ func sameID(a, b *uuid.UUID) bool {
 
 func sameReceipt(row *postgres.RequestLog, p *postgres.CreateRequestLogParams) bool {
 	a, b := decodeReceipt(row.Settlement), decodeReceipt(p.Settlement)
-	return (a == nil && b == nil) || (a != nil && b != nil && *a == *b)
+	return reflect.DeepEqual(a, b)
 }
 
 func sameAttempt(existing *postgres.RequestLog, p *postgres.CreateRequestLogParams) bool {
-	return existing.ID == p.ID && existing.ProjectID == p.ProjectID && sameID(existing.OutboundRouteID, p.OutboundRouteID) &&
+	return existing.ID == p.ID && existing.ProjectID == p.ProjectID && sameID(existing.ReportedRouteID, p.ReportedRouteID) &&
+		reflect.DeepEqual(submitted(existing.SubmittedEvidence), submitted(p.SubmittedEvidence)) &&
 		existing.Method == p.Method && existing.Path == p.Path && existing.FinalStatusCode == p.FinalStatusCode &&
 		existing.UpstreamStatusCode == p.UpstreamStatusCode && sameReceipt(existing, p) &&
 		sameID(existing.PaymentChannelID, p.PaymentChannelID) && sameID(existing.PaymentChannelAssetID, p.PaymentChannelAssetID) &&
@@ -172,6 +233,13 @@ func (h *Handler) insertAttempt(ctx context.Context, p *postgres.CreateRequestLo
 	if p.SettlementState != confirmedState || receipt == nil {
 		return row, errAttemptConflict
 	}
+	return h.saveRepeat(ctx, p, receipt)
+}
+
+func (h *Handler) saveRepeat(ctx context.Context, p *postgres.CreateRequestLogParams,
+	receipt *transferReceipt,
+) (postgres.RequestLog, error) {
+	var row postgres.RequestLog
 	winner, err := h.q.FindConfirmedTransfer(ctx, postgres.FindConfirmedTransferParams{
 		Network: receipt.Network, TxReference: receipt.Reference,
 	})
@@ -191,6 +259,14 @@ func (h *Handler) insertAttempt(ctx context.Context, p *postgres.CreateRequestLo
 	p.SettlementUsd = pgtype.Numeric{}
 	row, err = h.q.CreateRequestLog(ctx, *p)
 	if errors.Is(err, pgx.ErrNoRows) {
+		// An identical redelivery of the losing attempt may also be racing us.
+		retry, readErr := h.q.GetRequestLogByRequestID(ctx, p.RequestID)
+		if readErr == nil && sameAttempt(&retry, p) {
+			return retry, nil
+		}
+		if readErr != nil && !errors.Is(readErr, pgx.ErrNoRows) {
+			return row, readErr
+		}
 		return row, errAttemptConflict
 	}
 	return row, err

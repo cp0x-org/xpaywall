@@ -57,6 +57,7 @@ const emptyForm = {
   // MPP-only config fields (stored in the link's config JSONB).
   method: 'tempo' as string,
   rpc_url: '',
+  network: '',
   secret_key: '',
   payout_address: '',
   enabled: true
@@ -196,6 +197,7 @@ export default function ProjectPaymentMethods({ projectId, isView, canEdit }: Pr
                   facilitator_id: editing.facilitator_id ?? '',
                   method: editing.config?.method ?? 'tempo',
                   rpc_url: editing.config?.rpc_url ?? '',
+                  network: editing.config?.network ?? '',
                   secret_key: editing.config?.secret_key ?? '',
                   payout_address: editing.payout_address ?? '',
                   enabled: editing.enabled
@@ -211,6 +213,14 @@ export default function ProjectPaymentMethods({ projectId, isView, canEdit }: Pr
               is: 'x402',
               then: (s) => s.required('Facilitator is required')
             }),
+            network: Yup.string().when('protocol', {
+              is: 'mpp',
+              then: (s) =>
+                s.trim().matches(/^eip155:[1-9][0-9]{0,18}$/, {
+                  message: 'Enter a network such as eip155:42431',
+                  excludeEmptyString: true
+                })
+            }),
             method: Yup.string().when('protocol', {
               is: 'mpp',
               then: (s) => s.required('Method is required')
@@ -225,7 +235,8 @@ export default function ProjectPaymentMethods({ projectId, isView, canEdit }: Pr
                 ? {
                     ...(editing?.config ?? {}),
                     method: values.method,
-                    rpc_url: values.rpc_url || undefined,
+                    rpc_url: values.rpc_url.trim() || undefined,
+                    network: values.network.trim() || undefined,
                     secret_key: values.secret_key || undefined
                   }
                 : undefined;
@@ -376,6 +387,20 @@ export default function ProjectPaymentMethods({ projectId, isView, canEdit }: Pr
                           onChange={handleChange}
                           onBlur={handleBlur}
                           helperText="Optional. RPC endpoint for this charge, e.g. https://rpc.moderato.tempo.xyz"
+                        />
+
+                        <TextField
+                          fullWidth
+                          label="Tempo network (CAIP-2)"
+                          name="network"
+                          value={values.network}
+                          onChange={handleChange}
+                          onBlur={handleBlur}
+                          error={Boolean(touched.network && errors.network)}
+                          helperText={
+                            (touched.network && errors.network) ||
+                            'Required for custom RPCs. Use eip155:4217 for mainnet or eip155:42431 for Moderato.'
+                          }
                         />
 
                         <TextField

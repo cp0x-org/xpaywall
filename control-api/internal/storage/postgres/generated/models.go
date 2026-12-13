@@ -154,6 +154,8 @@ type RequestLog struct {
 	ErrorMessage           *string
 	CreatedAt              pgtype.Timestamp
 	UpdatedAt              pgtype.Timestamp
+	ReportedRouteID        *uuid.UUID
+	SubmittedEvidence      []byte
 	SettlementState        string
 	Settlement             []byte
 	SettlementUsd          pgtype.Numeric
@@ -197,6 +199,8 @@ type SettlementReview struct {
 	FinalStatusCode    pgtype.Int4
 	Settlement         []byte
 	SettlementUsd      pgtype.Numeric
+	ReportedRouteID    *uuid.UUID
+	SubmittedEvidence  []byte
 	Reason             string
 }
 

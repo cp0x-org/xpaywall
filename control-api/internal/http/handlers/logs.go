@@ -71,6 +71,7 @@ func stringPtrToPgNumeric(s *string) pgtype.Numeric {
 // ─── Response types ───────────────────────────────────────────────────────────
 
 type requestLogResponse struct {
+	ReportedRouteID        *uuid.UUID       `json:"reported_route_id,omitempty"`
 	SettlementState        string           `json:"settlement_state"`
 	Settlement             *transferReceipt `json:"settlement,omitempty"`
 	ID                     uuid.UUID        `json:"id"`
@@ -109,6 +110,7 @@ type requestEventResponse struct {
 
 func toRequestLogResponse(r postgres.RequestLog) requestLogResponse {
 	return requestLogResponse{
+		ReportedRouteID:        r.ReportedRouteID,
 		ID:                     r.ID,
 		ProjectID:              r.ProjectID,
 		OutboundRouteID:        r.OutboundRouteID,
@@ -302,7 +304,7 @@ func (h *Handler) CreateRequestLog(c *gin.Context) {
 	args := postgres.CreateRequestLogParams{
 		ID:                     id,
 		ProjectID:              req.ProjectID,
-		OutboundRouteID:        req.OutboundRouteID,
+		ReportedRouteID:        req.OutboundRouteID,
 		RequestID:              req.RequestID,
 		Method:                 req.Method,
 		Path:                   req.Path,

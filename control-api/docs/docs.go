@@ -3818,6 +3818,9 @@ const docTemplate = `{
                 "project_id": {
                     "type": "string"
                 },
+                "reported_route_id": {
+                    "type": "string"
+                },
                 "request_id": {
                     "type": "string"
                 },
@@ -3868,6 +3871,9 @@ const docTemplate = `{
                 "reason": {
                     "type": "string"
                 },
+                "reported_route_id": {
+                    "type": "string"
+                },
                 "request_id": {
                     "type": "string"
                 },
@@ -3877,8 +3883,37 @@ const docTemplate = `{
                 "settlement_state": {
                     "type": "string"
                 },
+                "submitted": {
+                    "$ref": "#/definitions/handlers.submittedEvidence"
+                },
                 "upstream_status_code": {
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.submittedEvidence": {
+            "type": "object",
+            "properties": {
+                "amount_usd": {
+                    "type": "string"
+                },
+                "completed": {
+                    "type": "boolean"
+                },
+                "completed_at": {
+                    "type": "string"
+                },
+                "error_type": {
+                    "type": "string"
+                },
+                "requested_at": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },
@@ -3907,6 +3942,9 @@ const docTemplate = `{
                 },
                 "asset": {
                     "type": "string"
+                },
+                "decimals": {
+                    "type": "integer"
                 },
                 "network": {
                     "type": "string"

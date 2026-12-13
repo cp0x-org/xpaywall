@@ -606,6 +606,7 @@ components:
         asset: { type: string }
         recipient: { type: string }
         amount: { type: string, description: Unsigned atomic units }
+        decimals: { type: integer, minimum: 0, maximum: 255, description: Asset decimals at route resolution. Required for confirmation. }
 
     SettlementException:
       type: object
@@ -614,7 +615,18 @@ components:
         request_id: { type: string }
         project_id: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
-        reason: { type: string, enum: [evidence_missing, duplicate, conflict, paid_delivery_failed] }
+        reported_route_id: { type: string, format: uuid }
+        submitted:
+          type: object
+          properties:
+            state: {type: string}
+            status: {type: string}
+            completed: {type: boolean}
+            completed_at: {type: string, format: date-time}
+            requested_at: {type: string, format: date-time}
+            error_type: {type: string}
+            amount_usd: {type: string}
+        reason: { type: string, enum: [evidence_missing, duplicate, conflict, paid_delivery_failed, delivery_unknown] }
         settlement_state: { type: string }
         settlement: { $ref: '#/components/schemas/TransferReceipt' }
         upstream_status_code: { type: integer }
@@ -624,7 +636,8 @@ components:
     RequestLogResponse:
       type: object
       properties:
-        settlement_state: { type: string, enum: [legacy, required, skipped, not_required, unknown, confirmed, duplicate, conflict] }
+        settlement_state: { type: string, enum: [legacy, required, skipped, proof, not_required, unknown, confirmed, duplicate, conflict] }
+        reported_route_id: { type: string, format: uuid }
         settlement: { $ref: '#/components/schemas/TransferReceipt' }
         id:
           type: string
@@ -708,7 +721,7 @@ components:
       type: object
       required: [project_id, request_id, method, path, status]
       properties:
-        settlement_state: { type: string, enum: [required, skipped, not_required, unknown, confirmed] }
+        settlement_state: { type: string, enum: [required, skipped, proof, not_required, unknown, confirmed] }
         settlement: { $ref: '#/components/schemas/TransferReceipt' }
         id:
           type: string
@@ -958,6 +971,7 @@ components:
           type: string
         status_code:
           type: integer
+          nullable: true
           format: int32
         payment_channel:
           type: string

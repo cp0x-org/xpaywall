@@ -2,9 +2,9 @@ package gateway
 
 import (
 	"encoding/json"
-	"math"
+	"math/big"
 	nethttp "net/http"
-	"strconv"
+	"regexp"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -143,9 +143,11 @@ func (h *Handler) ResolveRoute(c *gin.Context) {
 			if m.Method.Valid {
 				dto.Method = m.Method.String
 			}
-			if m.Caip2ChainID.Valid {
-				dto.CaIP2ChainID = m.Caip2ChainID.String
+			if dto.Amount == "" || m.ResolvedNetwork == "" {
+				c.JSON(nethttp.StatusInternalServerError, gin.H{"error": "payment amount or network is unresolved"})
+				return
 			}
+			dto.CaIP2ChainID = m.ResolvedNetwork
 			if m.PayoutAddress.Valid {
 				dto.PayoutAddress = m.PayoutAddress.String
 			}
@@ -158,6 +160,7 @@ func (h *Handler) ResolveRoute(c *gin.Context) {
 			// is the payout address and asset is the token contract.
 			if m.Protocol == "mpp" {
 				dto.ChannelConfig = buildMPPChannelConfig(m.Config, dto.PayoutAddress, dto.ContractAddress)
+				dto.ChannelConfig["network"] = m.ResolvedNetwork
 			}
 			resp.PaymentChannels = append(resp.PaymentChannels, dto)
 		}
@@ -185,16 +188,31 @@ func buildMPPChannelConfig(rawConfig []byte, merchant, asset string) map[string]
 	return cfg
 }
 
-// computeRawAmount converts a USD price string (e.g. "0.001") to a raw blockchain
-// integer string using the asset's on-chain decimals (e.g. 6 for USDC → "1000").
+var decimalPrice = regexp.MustCompile(`^(\d+(\.\d*)?|\.\d+)([eE][+-]?\d{1,3})?$`)
+
+// Prices are decimal strings. Round half up once in base units without
+// converting through float64 or a signed machine integer.
 func computeRawAmount(priceUSD string, decimals int32) string {
-	if priceUSD == "" || decimals <= 0 {
+	const maxDigits = 255
+	const decimalBase = 10
+	if len(priceUSD) > maxDigits || decimals < 0 || decimals > maxDigits || !decimalPrice.MatchString(priceUSD) {
 		return ""
 	}
-	f, err := strconv.ParseFloat(priceUSD, 64)
-	if err != nil || f <= 0 {
+	price, ok := new(big.Rat).SetString(priceUSD)
+	if !ok {
 		return ""
 	}
-	raw := int64(math.Round(f * math.Pow10(int(decimals))))
-	return strconv.FormatInt(raw, 10)
+	if price.Sign() == 0 {
+		return "0"
+	}
+	scale := new(big.Int).Exp(big.NewInt(decimalBase), big.NewInt(int64(decimals)), nil)
+	product := new(big.Int).Mul(price.Num(), scale)
+	units, remainder := new(big.Int).QuoRem(product, price.Denom(), new(big.Int))
+	if remainder.Lsh(remainder, 1).Cmp(price.Denom()) >= 0 {
+		units.Add(units, big.NewInt(1))
+	}
+	if units.Sign() <= 0 || units.BitLen() > 256 {
+		return ""
+	}
+	return units.String()
 }

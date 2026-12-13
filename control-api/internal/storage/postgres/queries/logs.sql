@@ -1,13 +1,14 @@
 -- name: CreateRequestLog :one
 INSERT INTO request_logs (
-    id, project_id, outbound_route_id, request_id, method, path,
+    id, project_id, reported_route_id, request_id, method, path,
     client_ip, user_agent, status,
     payment_required, payment_requested_at,
     payment_completed, payment_completed_at,
     payment_channel_id, payment_channel_asset_id,
     amount_usd,
     upstream_url, upstream_status_code, upstream_response_time_ms,
-    final_status_code, error_type, error_message, settlement_state, settlement, settlement_usd
+    final_status_code, error_type, error_message, settlement_state, settlement, settlement_usd,
+    submitted_evidence, outbound_route_id
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9,
@@ -16,7 +17,8 @@ INSERT INTO request_logs (
     $14, $15,
     $16,
     $17, $18, $19,
-    $20, $21, $22, $23, $24, $25
+    $20, $21, $22, $23, $24, $25,
+    $26, (SELECT id FROM routes WHERE id = $3 AND project_id = $2 FOR KEY SHARE)
 )
 ON CONFLICT DO NOTHING
 RETURNING *;
@@ -72,9 +74,7 @@ SELECT
     rl.path,
     rl.method,
     rl.created_at,
-    COALESCE(rl.final_status_code,
-        CASE WHEN rl.payment_required = TRUE AND rl.payment_completed = FALSE THEN 402 ELSE 200 END
-    )::INTEGER                AS status_code,
+    rl.final_status_code      AS status_code,
     pm.protocol               AS payment_channel,
     rl.amount_usd
 FROM request_accounting rl
@@ -88,9 +88,7 @@ SELECT
     rl.path,
     rl.method,
     rl.created_at,
-    COALESCE(rl.final_status_code,
-        CASE WHEN rl.payment_required = TRUE AND rl.payment_completed = FALSE THEN 402 ELSE 200 END
-    )::INTEGER                AS status_code,
+    rl.final_status_code      AS status_code,
     pm.protocol               AS payment_channel,
     rl.amount_usd
 FROM request_accounting rl
@@ -105,9 +103,7 @@ SELECT
     rl.path,
     rl.method,
     rl.created_at,
-    COALESCE(rl.final_status_code,
-        CASE WHEN rl.payment_required = TRUE AND rl.payment_completed = FALSE THEN 402 ELSE 200 END
-    )::INTEGER                AS status_code,
+    rl.final_status_code      AS status_code,
     pm.protocol               AS payment_channel,
     rl.amount_usd
 FROM request_accounting rl

@@ -61,12 +61,12 @@ func TestLegacyUpdatesCannotRewriteAConfirmedSettlement(t *testing.T) {
 	h, tx, f := billingTx(t)
 	input := f.attempt("0x" + strings.Repeat("e", 64))
 	result := postLog(t, h, input)
-	id := result["id"].(string)
+	id := result[idField].(string)
 	body := bytes.NewBufferString(`{"status":"failed","payment_completed":false,"amount_usd":"10"}`)
 	w := httptest.NewRecorder()
 	c, _ := gin.CreateTestContext(w)
 	c.Request = httptest.NewRequestWithContext(t.Context(), http.MethodPut, "/api/v1/request-logs/"+id, body)
-	c.Params = gin.Params{{Key: "id", Value: id}}
+	c.Params = gin.Params{{Key: idField, Value: id}}
 	h.UpdateRequestLog(c)
 	if w.Code != http.StatusConflict {
 		t.Fatalf("status %d", w.Code)

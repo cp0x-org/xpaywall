@@ -17,7 +17,7 @@ SELECT
     pm.protocol,
     pm.code,
     pm.method,
-    pm.caip2_chain_id,
+    COALESCE(billing_network(pm.protocol, pm.caip2_chain_id, ppm.config), '')::text AS resolved_network,
     pma.symbol,
     pma.contract_address,
     pma.decimals,
@@ -30,7 +30,7 @@ SELECT
     pma.id AS asset_id
 FROM project_payment_methods ppm
 JOIN payment_methods pm ON pm.id = ppm.payment_method_id
-JOIN payment_method_assets pma ON pma.id = ppm.asset_id
+JOIN payment_method_assets pma ON pma.id = ppm.asset_id AND pma.payment_method_id = pm.id
 LEFT JOIN facilitators f ON f.id = ppm.facilitator_id
 JOIN projects p ON p.id = ppm.project_id
 JOIN users u ON u.id = p.owner_user_id
@@ -52,7 +52,7 @@ type GetPaymentMethodsByProjectSlugRow struct {
 	Protocol        string
 	Code            string
 	Method          pgtype.Text
-	Caip2ChainID    pgtype.Text
+	ResolvedNetwork string
 	Symbol          string
 	ContractAddress pgtype.Text
 	Decimals        int32
@@ -83,7 +83,7 @@ func (q *Queries) GetPaymentMethodsByProjectSlug(ctx context.Context, arg GetPay
 			&i.Protocol,
 			&i.Code,
 			&i.Method,
-			&i.Caip2ChainID,
+			&i.ResolvedNetwork,
 			&i.Symbol,
 			&i.ContractAddress,
 			&i.Decimals,

@@ -54,4 +54,13 @@ func TestLegacyComparisonDoesNotBookReceipts(t *testing.T) {
 	link["request_id"] = "unrelated"
 	check(1, "missing_link")
 	assertBilling(t, tx, f, 1, 0)
+	link["request_id"] = input["request_id"]
+	receipt[recipientField] = billingMerchant
+	postLog(t, h, f.attempt(ref))
+	check(1, "recognized_conflict")
+	receipt[amountField] = "123"
+	check(1, "already_recognized")
+	receipt[assetField] = billingMerchant
+	check(1, "recognized_conflict")
+	assertBilling(t, tx, f, 2, 0.000123)
 }

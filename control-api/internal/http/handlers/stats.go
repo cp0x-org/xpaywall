@@ -529,18 +529,20 @@ type recentRequestItem struct {
 	Path           string  `json:"path"`
 	Method         string  `json:"method"`
 	CreatedAt      string  `json:"created_at"`
-	StatusCode     int32   `json:"status_code"`
+	StatusCode     *int32  `json:"status_code"`
 	PaymentChannel *string `json:"payment_channel"`
 	AmountUsd      *string `json:"amount_usd"`
 }
 
-func toRecentItem(id uuid.UUID, path, method string, createdAt pgtype.Timestamp, statusCode int32, paymentChannel pgtype.Text, amountUsd pgtype.Numeric) recentRequestItem {
+func toRecentItem(id uuid.UUID, path, method string, createdAt pgtype.Timestamp,
+	statusCode pgtype.Int4, paymentChannel pgtype.Text, amountUsd pgtype.Numeric,
+) recentRequestItem {
 	item := recentRequestItem{
 		ID:         id.String(),
 		Path:       path,
 		Method:     method,
 		CreatedAt:  createdAt.Time.UTC().Format(time.RFC3339),
-		StatusCode: statusCode,
+		StatusCode: pgInt4ToPtr(statusCode),
 	}
 	if paymentChannel.Valid {
 		item.PaymentChannel = &paymentChannel.String

@@ -45,14 +45,15 @@ func (q *Queries) CreateRequestEvent(ctx context.Context, arg CreateRequestEvent
 
 const createRequestLog = `-- name: CreateRequestLog :one
 INSERT INTO request_logs (
-    id, project_id, outbound_route_id, request_id, method, path,
+    id, project_id, reported_route_id, request_id, method, path,
     client_ip, user_agent, status,
     payment_required, payment_requested_at,
     payment_completed, payment_completed_at,
     payment_channel_id, payment_channel_asset_id,
     amount_usd,
     upstream_url, upstream_status_code, upstream_response_time_ms,
-    final_status_code, error_type, error_message, settlement_state, settlement, settlement_usd
+    final_status_code, error_type, error_message, settlement_state, settlement, settlement_usd,
+    submitted_evidence, outbound_route_id
 ) VALUES (
     $1, $2, $3, $4, $5, $6,
     $7, $8, $9,
@@ -61,16 +62,17 @@ INSERT INTO request_logs (
     $14, $15,
     $16,
     $17, $18, $19,
-    $20, $21, $22, $23, $24, $25
+    $20, $21, $22, $23, $24, $25,
+    $26, (SELECT id FROM routes WHERE id = $3 AND project_id = $2 FOR KEY SHARE)
 )
 ON CONFLICT DO NOTHING
-RETURNING id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd
+RETURNING id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd
 `
 
 type CreateRequestLogParams struct {
 	ID                     uuid.UUID
 	ProjectID              uuid.UUID
-	OutboundRouteID        *uuid.UUID
+	ReportedRouteID        *uuid.UUID
 	RequestID              string
 	Method                 string
 	Path                   string
@@ -93,13 +95,14 @@ type CreateRequestLogParams struct {
 	SettlementState        string
 	Settlement             []byte
 	SettlementUsd          pgtype.Numeric
+	SubmittedEvidence      []byte
 }
 
 func (q *Queries) CreateRequestLog(ctx context.Context, arg CreateRequestLogParams) (RequestLog, error) {
 	row := q.db.QueryRow(ctx, createRequestLog,
 		arg.ID,
 		arg.ProjectID,
-		arg.OutboundRouteID,
+		arg.ReportedRouteID,
 		arg.RequestID,
 		arg.Method,
 		arg.Path,
@@ -122,6 +125,7 @@ func (q *Queries) CreateRequestLog(ctx context.Context, arg CreateRequestLogPara
 		arg.SettlementState,
 		arg.Settlement,
 		arg.SettlementUsd,
+		arg.SubmittedEvidence,
 	)
 	var i RequestLog
 	err := row.Scan(
@@ -149,6 +153,8 @@ func (q *Queries) CreateRequestLog(ctx context.Context, arg CreateRequestLogPara
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,
@@ -162,9 +168,7 @@ SELECT
     rl.path,
     rl.method,
     rl.created_at,
-    COALESCE(rl.final_status_code,
-        CASE WHEN rl.payment_required = TRUE AND rl.payment_completed = FALSE THEN 402 ELSE 200 END
-    )::INTEGER                AS status_code,
+    rl.final_status_code      AS status_code,
     pm.protocol               AS payment_channel,
     rl.amount_usd
 FROM request_accounting rl
@@ -178,7 +182,7 @@ type GetRecentRequestsForDashboardRow struct {
 	Path           string
 	Method         string
 	CreatedAt      pgtype.Timestamp
-	StatusCode     int32
+	StatusCode     pgtype.Int4
 	PaymentChannel pgtype.Text
 	AmountUsd      pgtype.Numeric
 }
@@ -217,9 +221,7 @@ SELECT
     rl.path,
     rl.method,
     rl.created_at,
-    COALESCE(rl.final_status_code,
-        CASE WHEN rl.payment_required = TRUE AND rl.payment_completed = FALSE THEN 402 ELSE 200 END
-    )::INTEGER                AS status_code,
+    rl.final_status_code      AS status_code,
     pm.protocol               AS payment_channel,
     rl.amount_usd
 FROM request_accounting rl
@@ -235,7 +237,7 @@ type GetRecentRequestsForDashboardByOwnerRow struct {
 	Path           string
 	Method         string
 	CreatedAt      pgtype.Timestamp
-	StatusCode     int32
+	StatusCode     pgtype.Int4
 	PaymentChannel pgtype.Text
 	AmountUsd      pgtype.Numeric
 }
@@ -274,9 +276,7 @@ SELECT
     rl.path,
     rl.method,
     rl.created_at,
-    COALESCE(rl.final_status_code,
-        CASE WHEN rl.payment_required = TRUE AND rl.payment_completed = FALSE THEN 402 ELSE 200 END
-    )::INTEGER                AS status_code,
+    rl.final_status_code      AS status_code,
     pm.protocol               AS payment_channel,
     rl.amount_usd
 FROM request_accounting rl
@@ -291,7 +291,7 @@ type GetRecentRequestsForDashboardByProjectRow struct {
 	Path           string
 	Method         string
 	CreatedAt      pgtype.Timestamp
-	StatusCode     int32
+	StatusCode     pgtype.Int4
 	PaymentChannel pgtype.Text
 	AmountUsd      pgtype.Numeric
 }
@@ -325,7 +325,7 @@ func (q *Queries) GetRecentRequestsForDashboardByProject(ctx context.Context, pr
 }
 
 const getRequestLog = `-- name: GetRequestLog :one
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd FROM request_logs WHERE id = $1
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs WHERE id = $1
 `
 
 func (q *Queries) GetRequestLog(ctx context.Context, id uuid.UUID) (RequestLog, error) {
@@ -356,6 +356,8 @@ func (q *Queries) GetRequestLog(ctx context.Context, id uuid.UUID) (RequestLog, 
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,
@@ -364,7 +366,7 @@ func (q *Queries) GetRequestLog(ctx context.Context, id uuid.UUID) (RequestLog, 
 }
 
 const getRequestLogByRequestID = `-- name: GetRequestLogByRequestID :one
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd FROM request_logs WHERE request_id = $1
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs WHERE request_id = $1
 `
 
 func (q *Queries) GetRequestLogByRequestID(ctx context.Context, requestID string) (RequestLog, error) {
@@ -395,6 +397,8 @@ func (q *Queries) GetRequestLogByRequestID(ctx context.Context, requestID string
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,
@@ -435,7 +439,7 @@ func (q *Queries) ListRequestEventsByLog(ctx context.Context, requestLogID uuid.
 }
 
 const listRequestLogs = `-- name: ListRequestLogs :many
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd FROM request_logs
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs
 ORDER BY created_at DESC
 LIMIT $1 OFFSET $2
 `
@@ -479,6 +483,8 @@ func (q *Queries) ListRequestLogs(ctx context.Context, arg ListRequestLogsParams
 			&i.ErrorMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ReportedRouteID,
+			&i.SubmittedEvidence,
 			&i.SettlementState,
 			&i.Settlement,
 			&i.SettlementUsd,
@@ -494,7 +500,7 @@ func (q *Queries) ListRequestLogs(ctx context.Context, arg ListRequestLogsParams
 }
 
 const listRequestLogsByOwner = `-- name: ListRequestLogsByOwner :many
-SELECT rl.id, rl.project_id, rl.outbound_route_id, rl.request_id, rl.method, rl.path, rl.client_ip, rl.user_agent, rl.status, rl.payment_required, rl.payment_requested_at, rl.payment_completed, rl.payment_completed_at, rl.payment_channel_id, rl.payment_channel_asset_id, rl.amount_usd, rl.upstream_url, rl.upstream_status_code, rl.upstream_response_time_ms, rl.final_status_code, rl.error_type, rl.error_message, rl.created_at, rl.updated_at, rl.settlement_state, rl.settlement, rl.settlement_usd FROM request_logs rl
+SELECT rl.id, rl.project_id, rl.outbound_route_id, rl.request_id, rl.method, rl.path, rl.client_ip, rl.user_agent, rl.status, rl.payment_required, rl.payment_requested_at, rl.payment_completed, rl.payment_completed_at, rl.payment_channel_id, rl.payment_channel_asset_id, rl.amount_usd, rl.upstream_url, rl.upstream_status_code, rl.upstream_response_time_ms, rl.final_status_code, rl.error_type, rl.error_message, rl.created_at, rl.updated_at, rl.reported_route_id, rl.submitted_evidence, rl.settlement_state, rl.settlement, rl.settlement_usd FROM request_logs rl
 JOIN projects p ON p.id = rl.project_id
 WHERE p.owner_user_id = $1
 ORDER BY rl.created_at DESC
@@ -541,6 +547,8 @@ func (q *Queries) ListRequestLogsByOwner(ctx context.Context, arg ListRequestLog
 			&i.ErrorMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ReportedRouteID,
+			&i.SubmittedEvidence,
 			&i.SettlementState,
 			&i.Settlement,
 			&i.SettlementUsd,
@@ -556,7 +564,7 @@ func (q *Queries) ListRequestLogsByOwner(ctx context.Context, arg ListRequestLog
 }
 
 const listRequestLogsByProject = `-- name: ListRequestLogsByProject :many
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd FROM request_logs
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs
 WHERE project_id = $1
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3
@@ -602,6 +610,8 @@ func (q *Queries) ListRequestLogsByProject(ctx context.Context, arg ListRequestL
 			&i.ErrorMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ReportedRouteID,
+			&i.SubmittedEvidence,
 			&i.SettlementState,
 			&i.Settlement,
 			&i.SettlementUsd,
@@ -635,7 +645,7 @@ SET status                    = $2,
     error_message             = COALESCE($16, error_message),
     updated_at                = CURRENT_TIMESTAMP
 WHERE id = $1 AND settlement_state = 'legacy'
-RETURNING id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd
+RETURNING id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd
 `
 
 type UpdateRequestLogParams struct {
@@ -702,6 +712,8 @@ func (q *Queries) UpdateRequestLog(ctx context.Context, arg UpdateRequestLogPara
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,

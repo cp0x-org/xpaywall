@@ -27,6 +27,29 @@ Database checks use a separate PostgreSQL instance. Test concurrent delivery,
 old and new senders, disputed records, subject scope, summaries and replay.
 Nothing in this reporting path signs, broadcasts, retries or reverses a payment.
 
+## Boundary checks
+
+| Boundary | Invariant | Failure handling |
+| --- | --- | --- |
+| Resolved offer and cached rule | Check the receipt's original asset decimals against the project binding. Tempo uses the project's chain and RPC configuration. | A missing or changed binding leaves a reconciliation record. |
+| Request identity | Keep the submitted route independently of its nullable reference. Retain the original completion evidence before classification. | Identical retries return the first result. Conflicting submissions return 409. A deleted route cannot erase an attempt. |
+| Concurrent settlement | The first confirmed row owns the transfer. Other attempts keep separate identities. | After any uniqueness race, reread the attempt before returning a conflict. |
+| Rollback | Lock writes before checking for a populated ledger. | A committed modern attempt blocks removal of evidence. |
+| History | Compare independent transfers with the recorded project, recipient, asset and amount. | A conflicting transaction is never a match. |
+| Delivery | Use observed codes. Keep missing delivery status distinct from success and failure. | A confirmed payment can have an interrupted delivery. An unknown claim is unverified. |
+
+A project's Tempo configuration accepts a CAIP-2 `network`. Requests through
+a custom RPC need this field or a method-level network. The gateway reads
+the chain from that endpoint and checks the binding. Without an explicit
+RPC, the SDK selects the configured chain or its mainnet default. A verified
+zero-amount proof records `proof` without recognizing a transfer. For paid
+routes, positive prices below half a base unit are rejected.
+
+The original `reported_route_id` survives removal of the live route.
+Reconciliation includes submitted evidence alongside any derived state.
+Missing final HTTP evidence appears as an unknown status. Verified upstream
+errors and interrupted deliveries remain failures.
+
 ## Historical comparison
 
 Run [compare_legacy.sql](../control-api/ops/compare_legacy.sql) on a read-only

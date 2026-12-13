@@ -19,6 +19,7 @@ import (
 )
 
 const (
+	idField        = "id"
 	networkField   = "network"
 	referenceField = "reference"
 	recipientField = "recipient"
@@ -57,11 +58,11 @@ func setupBilling(t *testing.T, db postgres.DBTX) billingFixture {
 
 func (f billingFixture) attempt(tx string) map[string]any {
 	return map[string]any{
-		"id": uuid.New(), "project_id": f.project, "outbound_route_id": f.route, "request_id": uuid.NewString(),
+		idField: uuid.New(), "project_id": f.project, "outbound_route_id": f.route, "request_id": uuid.NewString(),
 		"method": "GET", "path": "/price", "payment_required": true, "payment_completed": true, "payment_completed_at": time.Now().UTC(),
 		"payment_channel_id": f.method, "payment_channel_asset_id": f.asset, "status": "completed",
-		"amount_usd": "999", "upstream_status_code": 200, "final_status_code": 200, "settlement_state": "confirmed",
-		"settlement": map[string]string{protocolField: "x402", schemeField: "upto", networkField: billingNetwork, referenceField: tx,
+		amountUSDField: "999", "upstream_status_code": 200, "final_status_code": 200, "settlement_state": confirmedState,
+		"settlement": map[string]any{denomination: 6, protocolField: "x402", schemeField: "upto", networkField: billingNetwork, referenceField: tx,
 			assetField: billingAsset, recipientField: billingMerchant, amountField: "123"},
 	}
 }
@@ -115,7 +116,7 @@ func TestLegacyFlagsCannotEstablishRevenue(t *testing.T) {
 	delete(row, "settlement_state")
 	row["upstream_status_code"] = 503
 	data := postLog(t, h, row)
-	if data["payment_completed"] != false || data["amount_usd"] != nil || data["settlement_state"] != "legacy" {
+	if data["payment_completed"] != false || data[amountUSDField] != nil || data["settlement_state"] != legacyState {
 		t.Error("an unsupported payment flag was exposed as confirmed")
 	}
 	assertBilling(t, tx, f, 1, 0)
@@ -147,7 +148,7 @@ func TestUniqueSettlementAcrossAttempts(t *testing.T) {
 	payment["final_status_code"] = 503
 	for range 2 {
 		accepted := postLog(t, h, payment)
-		if accepted["payment_completed"] != true || accepted["settlement_state"] != "confirmed" {
+		if accepted["payment_completed"] != true || accepted["settlement_state"] != confirmedState {
 			t.Fatal("lost confirmed transfer")
 		}
 	}
@@ -156,7 +157,7 @@ func TestUniqueSettlementAcrossAttempts(t *testing.T) {
 		t.Fatal("replayed receipt counted")
 	}
 	conflict := f.attempt(ref)
-	conflict["settlement"].(map[string]string)[amountField] = "1234"
+	conflict["settlement"].(map[string]any)[amountField] = "1234"
 	if postLog(t, h, conflict)["settlement_state"] != "conflict" {
 		t.Fatal("conflict not reported")
 	}
@@ -174,9 +175,9 @@ func TestUnknownAndInconsistentEvidenceCannotAddRevenue(t *testing.T) {
 		amountField: "-5", assetField: billingMerchant, referenceField: "empty", networkField: "eip155:3", recipientField: billingAsset, schemeField: "exact",
 	} {
 		row := f.attempt("0x" + strings.Repeat("b", 64))
-		row["settlement"].(map[string]string)[key] = bad
+		row["settlement"].(map[string]any)[key] = bad
 		data := postLog(t, h, row)
-		if data["payment_completed"] != false || data["settlement_state"] != "unknown" || data["amount_usd"] != nil {
+		if data["payment_completed"] != false || data["settlement_state"] != "unknown" || data[amountUSDField] != nil {
 			t.Fatalf("unexpected credit for %s", key)
 		}
 	}

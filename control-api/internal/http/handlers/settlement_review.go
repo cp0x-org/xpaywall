@@ -14,16 +14,18 @@ import (
 const invalidLogProject = "invalid project_id"
 
 type reviewItem struct {
-	ID                 uuid.UUID        `json:"id"`
-	ProjectID          uuid.UUID        `json:"project_id"`
-	RequestID          string           `json:"request_id"`
-	CreatedAt          time.Time        `json:"created_at"`
-	State              string           `json:"settlement_state"`
-	Reason             string           `json:"reason"`
-	UpstreamStatusCode *int32           `json:"upstream_status_code,omitempty"`
-	FinalStatusCode    *int32           `json:"final_status_code,omitempty"`
-	Settlement         *transferReceipt `json:"settlement,omitempty"`
-	AmountUSD          *string          `json:"amount_usd,omitempty"`
+	ReportedRouteID    *uuid.UUID         `json:"reported_route_id,omitempty"`
+	Submitted          *submittedEvidence `json:"submitted,omitempty"`
+	ID                 uuid.UUID          `json:"id"`
+	ProjectID          uuid.UUID          `json:"project_id"`
+	RequestID          string             `json:"request_id"`
+	CreatedAt          time.Time          `json:"created_at"`
+	State              string             `json:"settlement_state"`
+	Reason             string             `json:"reason"`
+	UpstreamStatusCode *int32             `json:"upstream_status_code,omitempty"`
+	FinalStatusCode    *int32             `json:"final_status_code,omitempty"`
+	Settlement         *transferReceipt   `json:"settlement,omitempty"`
+	AmountUSD          *string            `json:"amount_usd,omitempty"`
 }
 
 // ListSettlementReview exposes evidence gaps and paid delivery failures.
@@ -70,6 +72,7 @@ func (h *Handler) ListSettlementReview(c *gin.Context) {
 	for i := range rows {
 		row := &rows[i]
 		result[i] = reviewItem{
+			ReportedRouteID: row.ReportedRouteID, Submitted: submitted(row.SubmittedEvidence),
 			ID: row.ID, ProjectID: row.ProjectID, RequestID: row.RequestID, CreatedAt: row.CreatedAt.Time,
 			Reason: row.Reason, State: row.SettlementState, Settlement: decodeReceipt(row.Settlement),
 			AmountUSD:          pgNumericToStringPtr(row.SettlementUsd),

@@ -876,6 +876,18 @@ type createProjectPaymentMethodRequest struct {
 	Enabled         bool            `json:"enabled"`
 }
 
+func (h *Handler) checkPaymentNetwork(c *gin.Context, method uuid.UUID, settings []byte) bool {
+	valid, err := h.q.ValidProjectNetwork(c.Request.Context(), postgres.ValidProjectNetworkParams{MethodID: method, Settings: settings})
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "unable to check payment network"})
+		return false
+	}
+	if !valid {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "specify a valid Tempo network matching the project RPC"})
+	}
+	return valid
+}
+
 // CreateProjectPaymentMethod creates a project payment method.
 // @Summary     Create project payment method
 // @Tags        project-payment-methods
@@ -906,6 +918,9 @@ func (h *Handler) CreateProjectPaymentMethod(c *gin.Context) {
 	}
 	if pm.Protocol == "x402" && req.FacilitatorID == nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "facilitator_id is required for x402 payment methods"})
+		return
+	}
+	if !h.checkPaymentNetwork(c, req.PaymentMethodID, req.Config) {
 		return
 	}
 	// A project may use only one protocol. Multiple methods of the same protocol
@@ -978,6 +993,9 @@ func (h *Handler) UpdateProjectPaymentMethod(c *gin.Context) {
 	var req updateProjectPaymentMethodRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if len(req.Config) != 0 && !h.checkPaymentNetwork(c, existing.PaymentMethodID, req.Config) {
 		return
 	}
 	row, err := h.q.UpdateProjectPaymentMethod(c.Request.Context(), postgres.UpdateProjectPaymentMethodParams{
