@@ -76,3 +76,25 @@ Build the admin panel with Yarn. Run `yarn install --immutable` and `yarn test`
 from `frontend/layout` with Playwright Chromium installed. The layout suite
 uses synthetic, local responses. It checks precise amounts, disclosure of
 unverified claims, delivery failures and the two-hour chart interval.
+
+## Upgrade and compatibility boundaries
+
+| State | Writer and consumer | Invariant |
+| --- | --- | --- |
+| Version 14 or 15 | Migration 16, retry lookup and total revenue | Preserve the known route before making its live reference nullable. Compare older attempts using the evidence actually stored. Preserve an earlier recognized amount even without receipt decimals. Never substitute current settings. |
+| New POST | Gateway and request log | Persist the original evidence and payment identity before classification. A conflicting facilitator report is unverified even if it contains a transaction reference. |
+| Older gateway PUT | Request log and reconciliation endpoint | Preserve the original submission. Report the subsequent payment claim separately and never promote a legacy claim to revenue. |
+| Project binding creation or reactivation | Settings API, SQL relationship and route resolver | Use the asset owned by this method. Validate retained settings alongside replacements. A paid route needs a usable enabled channel. |
+| Tempo binding | Project settings, route lookup and receipt validation | Use one positive signed 64-bit chain ID. Without an RPC only built-in Tempo networks are available. With a custom RPC, verify the declared network at gateway setup. |
+| Rollback | Database owner | Lock before checking retained evidence. Refuse a downgrade that could erase a claim or the original route identity. |
+
+Run `go test ./internal/http/handlers -run 'Test(UpgradePopulatedRequestLedger|EmptyLedgerRollback)'`
+from `control-api` with `CONTROL_TEST_DSN` set to an isolated database. The
+tests use separate schemas. They check both a clean rollback and preservation
+of version 14 attempts and version 15 receipts through migration 16.
+
+The reconciliation endpoint shows the initial POST under `submitted`. A
+subsequent payment claim from the old PUT protocol appears under
+`legacy_claim`. A disputed x402 result appears under
+`submitted.reported_settlement`, with the reported network and amount beside
+the expected values. These fields are for investigation only.

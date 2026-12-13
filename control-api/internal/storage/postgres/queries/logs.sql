@@ -26,22 +26,23 @@ RETURNING *;
 -- name: UpdateRequestLog :one
 UPDATE request_logs
 SET status                    = $2,
-    outbound_route_id         = COALESCE($3, outbound_route_id),
-    payment_required          = $4,
-    payment_requested_at      = COALESCE($5, payment_requested_at),
-    payment_completed         = $6,
-    payment_completed_at      = COALESCE($7, payment_completed_at),
-    payment_channel_id        = COALESCE($8, payment_channel_id),
-    payment_channel_asset_id  = COALESCE($9, payment_channel_asset_id),
-    amount_usd                = COALESCE($10, amount_usd),
-    upstream_url              = COALESCE($11, upstream_url),
-    upstream_status_code      = COALESCE($12, upstream_status_code),
-    upstream_response_time_ms = COALESCE($13, upstream_response_time_ms),
-    final_status_code         = COALESCE($14, final_status_code),
-    error_type                = COALESCE($15, error_type),
-    error_message             = COALESCE($16, error_message),
+    outbound_route_id         = COALESCE((SELECT r.id FROM routes r WHERE r.id = sqlc.narg(outbound_route_id)::uuid AND r.project_id = request_logs.project_id FOR KEY SHARE), outbound_route_id),
+    payment_required          = $3,
+    payment_requested_at      = COALESCE($4, payment_requested_at),
+    payment_completed         = $5,
+    payment_completed_at      = COALESCE($6, payment_completed_at),
+    payment_channel_id        = COALESCE($7, payment_channel_id),
+    payment_channel_asset_id  = COALESCE($8, payment_channel_asset_id),
+    amount_usd                = COALESCE($9, amount_usd),
+    upstream_url              = COALESCE($10, upstream_url),
+    upstream_status_code      = COALESCE($11, upstream_status_code),
+    upstream_response_time_ms = COALESCE($12, upstream_response_time_ms),
+    final_status_code         = COALESCE($13, final_status_code),
+    error_type                = COALESCE($14, error_type),
+    error_message             = COALESCE($15, error_message),
+    legacy_claim              = COALESCE(sqlc.narg(legacy_claim)::jsonb, legacy_claim),
     updated_at                = CURRENT_TIMESTAMP
-WHERE id = $1 AND settlement_state = 'legacy'
+WHERE request_logs.id = $1 AND settlement_state = 'legacy'
 RETURNING *;
 
 -- name: GetRequestLog :one

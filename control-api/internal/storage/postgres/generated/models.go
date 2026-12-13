@@ -154,11 +154,13 @@ type RequestLog struct {
 	ErrorMessage           *string
 	CreatedAt              pgtype.Timestamp
 	UpdatedAt              pgtype.Timestamp
-	ReportedRouteID        *uuid.UUID
-	SubmittedEvidence      []byte
 	SettlementState        string
 	Settlement             []byte
 	SettlementUsd          pgtype.Numeric
+	ReportedRouteID        *uuid.UUID
+	SubmittedEvidence      []byte
+	LegacyClaim            []byte
+	PreCapture             bool
 }
 
 type Route struct {
@@ -201,6 +203,7 @@ type SettlementReview struct {
 	SettlementUsd      pgtype.Numeric
 	ReportedRouteID    *uuid.UUID
 	SubmittedEvidence  []byte
+	LegacyClaim        []byte
 	Reason             string
 }
 

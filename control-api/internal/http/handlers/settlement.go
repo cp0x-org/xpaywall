@@ -78,16 +78,44 @@ func hasConfirmation(req *createRequestLogRequest) bool {
 		req.PaymentChannelAssetID != nil && req.OutboundRouteID != nil
 }
 
+// settlementReport preserves the facilitator's unverified account of a
+// transfer separately from recognized receipts. Only public payment fields
+// are retained, never credentials, arbitrary headers or response bodies.
+type settlementReport struct {
+	Protocol        string `json:"protocol"`
+	Scheme          string `json:"scheme"`
+	Network         string `json:"network"`
+	Reference       string `json:"reference"`
+	Asset           string `json:"asset"`
+	Recipient       string `json:"recipient"`
+	Amount          string `json:"amount,omitempty"`
+	InvalidAmount   bool   `json:"invalid_amount,omitempty"`
+	ExpectedNetwork string `json:"expected_network"`
+	ExpectedAmount  string `json:"expected_amount"`
+}
+
+// A legacy PUT changes these fields, but cannot change the POST identity.
+type legacyIdentity struct {
+	Route    *uuid.UUID `json:"route_id,omitempty"`
+	Required bool       `json:"required"`
+	Channel  *uuid.UUID `json:"channel_id,omitempty"`
+	Asset    *uuid.UUID `json:"asset_id,omitempty"`
+	Upstream *int32     `json:"upstream,omitempty"`
+	Final    *int32     `json:"final,omitempty"`
+}
+
 // Preserve the submitted claim even if the server later classifies a
 // transfer as unknown, duplicate or conflicting. Times retain nanoseconds.
 type submittedEvidence struct {
-	State       string     `json:"state"`
-	Completed   bool       `json:"completed"`
-	CompletedAt *time.Time `json:"completed_at,omitempty"`
-	RequestedAt *time.Time `json:"requested_at,omitempty"`
-	Status      string     `json:"status"`
-	Amount      *string    `json:"amount_usd,omitempty"`
-	ErrorType   *string    `json:"error_type,omitempty"`
+	Reported    *settlementReport `json:"reported_settlement,omitempty"`
+	Identity    *legacyIdentity   `json:"identity,omitempty"`
+	State       string            `json:"state"`
+	Completed   bool              `json:"completed"`
+	CompletedAt *time.Time        `json:"completed_at,omitempty"`
+	RequestedAt *time.Time        `json:"requested_at,omitempty"`
+	Status      string            `json:"status"`
+	Amount      *string           `json:"amount_usd,omitempty"`
+	ErrorType   *string           `json:"error_type,omitempty"`
 }
 
 func submitted(data []byte) *submittedEvidence {
@@ -127,7 +155,13 @@ func nonPaymentState(req *createRequestLogRequest) string {
 }
 
 func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest, args *postgres.CreateRequestLogParams) error {
+	var identity *legacyIdentity
+	if req.SettlementState == "" && req.Settlement == nil && req.Reported == nil {
+		identity = &legacyIdentity{Route: req.OutboundRouteID, Required: req.PaymentRequired, Channel: req.PaymentChannelID,
+			Asset: req.PaymentChannelAssetID, Upstream: req.UpstreamStatusCode, Final: req.FinalStatusCode}
+	}
 	original, err := json.Marshal(submittedEvidence{
+		Reported: req.Reported, Identity: identity,
 		State: req.SettlementState, Completed: req.PaymentCompleted,
 		CompletedAt: utcInstant(req.PaymentCompletedAt), RequestedAt: utcInstant(req.PaymentRequestedAt),
 		Status: req.Status, Amount: req.AmountUSD, ErrorType: req.ErrorType,
@@ -137,7 +171,7 @@ func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest,
 	}
 	args.SubmittedEvidence = original
 	state := req.SettlementState
-	if state == "" && req.Settlement == nil {
+	if state == "" && req.Settlement == nil && req.Reported == nil {
 		args.SettlementState = legacyState
 		return nil
 	}
@@ -147,7 +181,9 @@ func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest,
 	args.AmountUsd = pgtype.Numeric{}
 	args.SettlementState = unknownState
 	if req.Settlement == nil {
-		args.SettlementState = nonPaymentState(req)
+		if req.Reported == nil {
+			args.SettlementState = nonPaymentState(req)
+		}
 		return nil
 	}
 	receipt := normalized(req.Settlement)
@@ -156,7 +192,7 @@ func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest,
 		return err
 	}
 	args.Settlement = data
-	if !hasConfirmation(req) || !receipt.valid() {
+	if req.Reported != nil || !hasConfirmation(req) || !receipt.valid() {
 		return nil
 	}
 	return h.recognize(ctx, req, receipt, args)
@@ -202,11 +238,74 @@ func sameReceipt(row *postgres.RequestLog, p *postgres.CreateRequestLogParams) b
 	return reflect.DeepEqual(a, b)
 }
 
+func matchesTime(value pgtype.Timestamp, submittedAt *time.Time) bool {
+	if !value.Valid || submittedAt == nil {
+		return !value.Valid && submittedAt == nil
+	}
+	return value.Time.UTC().Equal(submittedAt.UTC().Truncate(time.Microsecond))
+}
+
+func matchesAmount(value pgtype.Numeric, claim *string) bool {
+	if !value.Valid || claim == nil {
+		return !value.Valid && claim == nil
+	}
+	stored := pgNumericToStringPtr(value)
+	if stored == nil {
+		return false
+	}
+	a, ok := new(big.Rat).SetString(*stored)
+	b, valid := new(big.Rat).SetString(strings.TrimLeft(*claim, "$"))
+	return ok && valid && a.Cmp(b) == 0
+}
+
+// Versions 14 and 15 retained only the final form of an attempt. Compare
+// every surviving payment field, at the timestamp resolution of the DB.
+// Neither a changed request nor a new receipt can replace that row.
+func matchesOldClaim(row *postgres.RequestLog, claim *submittedEvidence) bool {
+	if claim == nil || claim.Reported != nil || claim.Status != row.Status || claim.Completed != row.PaymentCompleted ||
+		!matchesTime(row.PaymentRequestedAt, claim.RequestedAt) || !matchesTime(row.PaymentCompletedAt, claim.CompletedAt) ||
+		row.ErrorType != ptrToPgText(claim.ErrorType) {
+		return false
+	}
+	if row.SettlementState == legacyState {
+		return claim.State == "" && matchesAmount(row.AmountUsd, claim.Amount)
+	}
+	return claim.State == row.SettlementState
+}
+
+func sameRequest(existing *postgres.RequestLog, p *postgres.CreateRequestLogParams) bool {
+	if existing.ID != p.ID || existing.RequestID != p.RequestID || existing.ProjectID != p.ProjectID ||
+		existing.Method != p.Method || existing.Path != p.Path {
+		return false
+	}
+	return sameID(existing.ReportedRouteID, p.ReportedRouteID) && sameReceipt(existing, p)
+}
+
 func sameAttempt(existing *postgres.RequestLog, p *postgres.CreateRequestLogParams) bool {
-	return existing.ID == p.ID && existing.ProjectID == p.ProjectID && sameID(existing.ReportedRouteID, p.ReportedRouteID) &&
-		reflect.DeepEqual(submitted(existing.SubmittedEvidence), submitted(p.SubmittedEvidence)) &&
-		existing.Method == p.Method && existing.Path == p.Path && existing.FinalStatusCode == p.FinalStatusCode &&
-		existing.UpstreamStatusCode == p.UpstreamStatusCode && sameReceipt(existing, p) &&
+	if !sameRequest(existing, p) {
+		return false
+	}
+	before, now := submitted(existing.SubmittedEvidence), submitted(p.SubmittedEvidence)
+	if existing.PreCapture {
+		if !matchesOldClaim(existing, now) {
+			return false
+		}
+	} else {
+		if before == nil || now == nil {
+			return false
+		}
+		// Earlier capture versions kept these keys on the row only.
+		if before.Identity == nil {
+			now.Identity = nil
+		}
+		if !reflect.DeepEqual(before, now) {
+			return false
+		}
+		if before.Identity != nil && existing.SettlementState == legacyState {
+			return true
+		}
+	}
+	return existing.FinalStatusCode == p.FinalStatusCode && existing.UpstreamStatusCode == p.UpstreamStatusCode &&
 		sameID(existing.PaymentChannelID, p.PaymentChannelID) && sameID(existing.PaymentChannelAssetID, p.PaymentChannelAssetID) &&
 		existing.PaymentRequired == p.PaymentRequired
 }

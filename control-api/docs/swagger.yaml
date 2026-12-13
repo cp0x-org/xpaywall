@@ -338,6 +338,8 @@ definitions:
         type: boolean
       project_id:
         type: string
+      reported_settlement:
+        $ref: '#/definitions/handlers.settlementReport'
       request_id:
         type: string
       settlement:
@@ -438,6 +440,21 @@ definitions:
         type: string
       updated_at:
         type: string
+    type: object
+  handlers.legacyIdentity:
+    properties:
+      asset_id:
+        type: string
+      channel_id:
+        type: string
+      final:
+        type: integer
+      required:
+        type: boolean
+      route_id:
+        type: string
+      upstream:
+        type: integer
     type: object
   handlers.outboundRouteResponse:
     properties:
@@ -743,6 +760,8 @@ definitions:
         type: integer
       id:
         type: string
+      legacy_claim:
+        $ref: '#/definitions/handlers.submittedEvidence'
       project_id:
         type: string
       reason:
@@ -760,6 +779,29 @@ definitions:
       upstream_status_code:
         type: integer
     type: object
+  handlers.settlementReport:
+    properties:
+      amount:
+        type: string
+      asset:
+        type: string
+      expected_amount:
+        type: string
+      expected_network:
+        type: string
+      invalid_amount:
+        type: boolean
+      network:
+        type: string
+      protocol:
+        type: string
+      recipient:
+        type: string
+      reference:
+        type: string
+      scheme:
+        type: string
+    type: object
   handlers.submittedEvidence:
     properties:
       amount_usd:
@@ -770,6 +812,10 @@ definitions:
         type: string
       error_type:
         type: string
+      identity:
+        $ref: '#/definitions/handlers.legacyIdentity'
+      reported_settlement:
+        $ref: '#/definitions/handlers.settlementReport'
       requested_at:
         type: string
       state:

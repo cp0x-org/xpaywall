@@ -876,6 +876,15 @@ type createProjectPaymentMethodRequest struct {
 	Enabled         bool            `json:"enabled"`
 }
 
+func (h *Handler) checkMethodAsset(c *gin.Context, method, assetID uuid.UUID) bool {
+	asset, err := h.q.GetPaymentMethodAsset(c.Request.Context(), assetID)
+	if err != nil || asset.PaymentMethodID != method {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "asset_id does not belong to this payment method"})
+		return false
+	}
+	return true
+}
+
 func (h *Handler) checkPaymentNetwork(c *gin.Context, method uuid.UUID, settings []byte) bool {
 	valid, err := h.q.ValidProjectNetwork(c.Request.Context(), postgres.ValidProjectNetworkParams{MethodID: method, Settings: settings})
 	if err != nil {
@@ -920,7 +929,8 @@ func (h *Handler) CreateProjectPaymentMethod(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "facilitator_id is required for x402 payment methods"})
 		return
 	}
-	if !h.checkPaymentNetwork(c, req.PaymentMethodID, req.Config) {
+	if !h.checkMethodAsset(c, req.PaymentMethodID, req.AssetID) ||
+		!h.checkPaymentNetwork(c, req.PaymentMethodID, req.Config) {
 		return
 	}
 	// A project may use only one protocol. Multiple methods of the same protocol
@@ -995,7 +1005,18 @@ func (h *Handler) UpdateProjectPaymentMethod(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	if len(req.Config) != 0 && !h.checkPaymentNetwork(c, existing.PaymentMethodID, req.Config) {
+	settings := req.Config
+	if len(settings) == 0 {
+		settings = existing.Config
+	}
+	enabled := existing.Enabled
+	if req.Enabled != nil {
+		enabled = *req.Enabled
+	}
+	if enabled && !h.checkMethodAsset(c, existing.PaymentMethodID, existing.AssetID) {
+		return
+	}
+	if (enabled || len(req.Config) > 0) && !h.checkPaymentNetwork(c, existing.PaymentMethodID, settings) {
 		return
 	}
 	row, err := h.q.UpdateProjectPaymentMethod(c.Request.Context(), postgres.UpdateProjectPaymentMethodParams{

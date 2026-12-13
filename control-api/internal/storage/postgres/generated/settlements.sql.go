@@ -12,7 +12,7 @@ import (
 )
 
 const findConfirmedTransfer = `-- name: FindConfirmedTransfer :one
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd, reported_route_id, submitted_evidence, legacy_claim, pre_capture FROM request_logs
 WHERE settlement_state = 'confirmed'
   AND settlement->>'network' = $1::text
   AND settlement->>'reference' = $2::text
@@ -51,17 +51,19 @@ func (q *Queries) FindConfirmedTransfer(ctx context.Context, arg FindConfirmedTr
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ReportedRouteID,
-		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
+		&i.LegacyClaim,
+		&i.PreCapture,
 	)
 	return i, err
 }
 
 const listSettlementReview = `-- name: ListSettlementReview :many
-SELECT id, project_id, request_id, created_at, settlement_state, upstream_status_code, final_status_code, settlement, settlement_usd, reported_route_id, submitted_evidence, reason FROM settlement_review
+SELECT id, project_id, request_id, created_at, settlement_state, upstream_status_code, final_status_code, settlement, settlement_usd, reported_route_id, submitted_evidence, legacy_claim, reason FROM settlement_review
 WHERE project_id = $1
 ORDER BY created_at DESC, id DESC
 LIMIT $3 OFFSET $2
@@ -94,6 +96,7 @@ func (q *Queries) ListSettlementReview(ctx context.Context, arg ListSettlementRe
 			&i.SettlementUsd,
 			&i.ReportedRouteID,
 			&i.SubmittedEvidence,
+			&i.LegacyClaim,
 			&i.Reason,
 		); err != nil {
 			return nil, err

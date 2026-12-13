@@ -127,6 +127,10 @@ func (h *Handler) ResolveRoute(c *gin.Context) {
 			return
 		}
 
+		if len(dbMethods) == 0 {
+			c.JSON(nethttp.StatusInternalServerError, gin.H{"error": "paid route has no usable payment method"})
+			return
+		}
 		for _, m := range dbMethods {
 			dto := channelDTO{
 				Protocol:        m.Protocol,

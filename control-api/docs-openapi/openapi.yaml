@@ -608,6 +608,41 @@ components:
         amount: { type: string, description: Unsigned atomic units }
         decimals: { type: integer, minimum: 0, maximum: 255, description: Asset decimals at route resolution. Required for confirmation. }
 
+    SettlementReport:
+      type: object
+      description: Unverified facilitator response and the effective terms of the payment request. Excluded from revenue.
+      properties:
+        protocol: { type: string }
+        scheme: { type: string }
+        asset: { type: string }
+        recipient: { type: string }
+        reference: { type: string }
+        amount: { type: string }
+        invalid_amount: { type: boolean }
+        network: { type: string }
+        expected_network: { type: string }
+        expected_amount: { type: string }
+    SubmittedEvidence:
+      type: object
+      properties:
+        state: { type: string }
+        status: { type: string }
+        completed: { type: boolean }
+        completed_at: { type: string, format: date-time }
+        requested_at: { type: string, format: date-time }
+        error_type: { type: string }
+        amount_usd: { type: string }
+        reported_settlement: { $ref: '#/components/schemas/SettlementReport' }
+        identity:
+          type: object
+          properties:
+            route_id: { type: string, format: uuid }
+            required: { type: boolean }
+            channel_id: { type: string, format: uuid }
+            asset_id: { type: string, format: uuid }
+            upstream: { type: integer }
+            final: { type: integer }
+
     SettlementException:
       type: object
       properties:
@@ -616,16 +651,8 @@ components:
         project_id: { type: string, format: uuid }
         created_at: { type: string, format: date-time }
         reported_route_id: { type: string, format: uuid }
-        submitted:
-          type: object
-          properties:
-            state: {type: string}
-            status: {type: string}
-            completed: {type: boolean}
-            completed_at: {type: string, format: date-time}
-            requested_at: {type: string, format: date-time}
-            error_type: {type: string}
-            amount_usd: {type: string}
+        submitted: { $ref: '#/components/schemas/SubmittedEvidence' }
+        legacy_claim: { $ref: '#/components/schemas/SubmittedEvidence' }
         reason: { type: string, enum: [evidence_missing, duplicate, conflict, paid_delivery_failed, delivery_unknown] }
         settlement_state: { type: string }
         settlement: { $ref: '#/components/schemas/TransferReceipt' }
@@ -722,6 +749,7 @@ components:
       required: [project_id, request_id, method, path, status]
       properties:
         settlement_state: { type: string, enum: [required, skipped, proof, not_required, unknown, confirmed] }
+        reported_settlement: { $ref: '#/components/schemas/SettlementReport' }
         settlement: { $ref: '#/components/schemas/TransferReceipt' }
         id:
           type: string

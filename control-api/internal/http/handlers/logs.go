@@ -254,30 +254,31 @@ func (h *Handler) GetRequestLog(c *gin.Context) {
 }
 
 type createRequestLogRequest struct {
-	SettlementState        string           `json:"settlement_state"`
-	Settlement             *transferReceipt `json:"settlement,omitempty"`
-	ID                     *uuid.UUID       `json:"id"`
-	ProjectID              uuid.UUID        `json:"project_id" binding:"required"`
-	OutboundRouteID        *uuid.UUID       `json:"outbound_route_id"`
-	RequestID              string           `json:"request_id" binding:"required"`
-	Method                 string           `json:"method" binding:"required"`
-	Path                   string           `json:"path" binding:"required"`
-	ClientIP               *string          `json:"client_ip"`
-	UserAgent              *string          `json:"user_agent"`
-	Status                 string           `json:"status" binding:"required"`
-	PaymentRequired        bool             `json:"payment_required"`
-	PaymentRequestedAt     *time.Time       `json:"payment_requested_at"`
-	PaymentCompleted       bool             `json:"payment_completed"`
-	PaymentCompletedAt     *time.Time       `json:"payment_completed_at"`
-	PaymentChannelID       *uuid.UUID       `json:"payment_channel_id"`
-	PaymentChannelAssetID  *uuid.UUID       `json:"payment_channel_asset_id"`
-	AmountUSD              *string          `json:"amount_usd"`
-	UpstreamURL            *string          `json:"upstream_url"`
-	UpstreamStatusCode     *int32           `json:"upstream_status_code"`
-	UpstreamResponseTimeMs *int32           `json:"upstream_response_time_ms"`
-	FinalStatusCode        *int32           `json:"final_status_code"`
-	ErrorType              *string          `json:"error_type"`
-	ErrorMessage           *string          `json:"error_message"`
+	Reported               *settlementReport `json:"reported_settlement,omitempty"`
+	SettlementState        string            `json:"settlement_state"`
+	Settlement             *transferReceipt  `json:"settlement,omitempty"`
+	ID                     *uuid.UUID        `json:"id"`
+	ProjectID              uuid.UUID         `json:"project_id" binding:"required"`
+	OutboundRouteID        *uuid.UUID        `json:"outbound_route_id"`
+	RequestID              string            `json:"request_id" binding:"required"`
+	Method                 string            `json:"method" binding:"required"`
+	Path                   string            `json:"path" binding:"required"`
+	ClientIP               *string           `json:"client_ip"`
+	UserAgent              *string           `json:"user_agent"`
+	Status                 string            `json:"status" binding:"required"`
+	PaymentRequired        bool              `json:"payment_required"`
+	PaymentRequestedAt     *time.Time        `json:"payment_requested_at"`
+	PaymentCompleted       bool              `json:"payment_completed"`
+	PaymentCompletedAt     *time.Time        `json:"payment_completed_at"`
+	PaymentChannelID       *uuid.UUID        `json:"payment_channel_id"`
+	PaymentChannelAssetID  *uuid.UUID        `json:"payment_channel_asset_id"`
+	AmountUSD              *string           `json:"amount_usd"`
+	UpstreamURL            *string           `json:"upstream_url"`
+	UpstreamStatusCode     *int32            `json:"upstream_status_code"`
+	UpstreamResponseTimeMs *int32            `json:"upstream_response_time_ms"`
+	FinalStatusCode        *int32            `json:"final_status_code"`
+	ErrorType              *string           `json:"error_type"`
+	ErrorMessage           *string           `json:"error_message"`
 }
 
 // CreateRequestLog creates a new request log entry (internal — called by xgateway).
@@ -383,7 +384,21 @@ func (h *Handler) UpdateRequestLog(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	// An older gateway updates one attempt in stages. Keep the POST
+	// immutable and preserve the last actual claim across delivery PUTs.
+	var claim []byte
+	if req.PaymentCompleted || req.PaymentCompletedAt != nil || req.AmountUSD != nil || req.Status == "payment_completed" {
+		claim, err = json.Marshal(submittedEvidence{Status: req.Status, Completed: req.PaymentCompleted,
+			CompletedAt: utcInstant(req.PaymentCompletedAt), RequestedAt: utcInstant(req.PaymentRequestedAt), Amount: req.AmountUSD,
+			ErrorType: req.ErrorType, Identity: &legacyIdentity{Required: req.PaymentRequired, Channel: req.PaymentChannelID,
+				Asset: req.PaymentChannelAssetID, Upstream: req.UpstreamStatusCode, Final: req.FinalStatusCode, Route: req.OutboundRouteID}})
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid legacy claim"})
+			return
+		}
+	}
 	row, err := h.q.UpdateRequestLog(c.Request.Context(), postgres.UpdateRequestLogParams{
+		LegacyClaim:            claim,
 		ID:                     id,
 		Status:                 req.Status,
 		OutboundRouteID:        req.OutboundRouteID,

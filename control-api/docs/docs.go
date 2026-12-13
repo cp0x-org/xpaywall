@@ -3261,6 +3261,9 @@ const docTemplate = `{
                 "project_id": {
                     "type": "string"
                 },
+                "reported_settlement": {
+                    "$ref": "#/definitions/handlers.settlementReport"
+                },
                 "request_id": {
                     "type": "string"
                 },
@@ -3403,6 +3406,29 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.legacyIdentity": {
+            "type": "object",
+            "properties": {
+                "asset_id": {
+                    "type": "string"
+                },
+                "channel_id": {
+                    "type": "string"
+                },
+                "final": {
+                    "type": "integer"
+                },
+                "required": {
+                    "type": "boolean"
+                },
+                "route_id": {
+                    "type": "string"
+                },
+                "upstream": {
+                    "type": "integer"
                 }
             }
         },
@@ -3865,6 +3891,9 @@ const docTemplate = `{
                 "id": {
                     "type": "string"
                 },
+                "legacy_claim": {
+                    "$ref": "#/definitions/handlers.submittedEvidence"
+                },
                 "project_id": {
                     "type": "string"
                 },
@@ -3891,6 +3920,41 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.settlementReport": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "type": "string"
+                },
+                "asset": {
+                    "type": "string"
+                },
+                "expected_amount": {
+                    "type": "string"
+                },
+                "expected_network": {
+                    "type": "string"
+                },
+                "invalid_amount": {
+                    "type": "boolean"
+                },
+                "network": {
+                    "type": "string"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "recipient": {
+                    "type": "string"
+                },
+                "reference": {
+                    "type": "string"
+                },
+                "scheme": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.submittedEvidence": {
             "type": "object",
             "properties": {
@@ -3905,6 +3969,12 @@ const docTemplate = `{
                 },
                 "error_type": {
                     "type": "string"
+                },
+                "identity": {
+                    "$ref": "#/definitions/handlers.legacyIdentity"
+                },
+                "reported_settlement": {
+                    "$ref": "#/definitions/handlers.settlementReport"
                 },
                 "requested_at": {
                     "type": "string"

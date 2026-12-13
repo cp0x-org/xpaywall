@@ -66,7 +66,7 @@ INSERT INTO request_logs (
     $26, (SELECT id FROM routes WHERE id = $3 AND project_id = $2 FOR KEY SHARE)
 )
 ON CONFLICT DO NOTHING
-RETURNING id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd
+RETURNING id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd, reported_route_id, submitted_evidence, legacy_claim, pre_capture
 `
 
 type CreateRequestLogParams struct {
@@ -153,11 +153,13 @@ func (q *Queries) CreateRequestLog(ctx context.Context, arg CreateRequestLogPara
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ReportedRouteID,
-		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
+		&i.LegacyClaim,
+		&i.PreCapture,
 	)
 	return i, err
 }
@@ -325,7 +327,7 @@ func (q *Queries) GetRecentRequestsForDashboardByProject(ctx context.Context, pr
 }
 
 const getRequestLog = `-- name: GetRequestLog :one
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs WHERE id = $1
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd, reported_route_id, submitted_evidence, legacy_claim, pre_capture FROM request_logs WHERE id = $1
 `
 
 func (q *Queries) GetRequestLog(ctx context.Context, id uuid.UUID) (RequestLog, error) {
@@ -356,17 +358,19 @@ func (q *Queries) GetRequestLog(ctx context.Context, id uuid.UUID) (RequestLog, 
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ReportedRouteID,
-		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
+		&i.LegacyClaim,
+		&i.PreCapture,
 	)
 	return i, err
 }
 
 const getRequestLogByRequestID = `-- name: GetRequestLogByRequestID :one
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs WHERE request_id = $1
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd, reported_route_id, submitted_evidence, legacy_claim, pre_capture FROM request_logs WHERE request_id = $1
 `
 
 func (q *Queries) GetRequestLogByRequestID(ctx context.Context, requestID string) (RequestLog, error) {
@@ -397,11 +401,13 @@ func (q *Queries) GetRequestLogByRequestID(ctx context.Context, requestID string
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ReportedRouteID,
-		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
+		&i.LegacyClaim,
+		&i.PreCapture,
 	)
 	return i, err
 }
@@ -439,7 +445,7 @@ func (q *Queries) ListRequestEventsByLog(ctx context.Context, requestLogID uuid.
 }
 
 const listRequestLogs = `-- name: ListRequestLogs :many
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd, reported_route_id, submitted_evidence, legacy_claim, pre_capture FROM request_logs
 ORDER BY created_at DESC
 LIMIT $1 OFFSET $2
 `
@@ -483,11 +489,13 @@ func (q *Queries) ListRequestLogs(ctx context.Context, arg ListRequestLogsParams
 			&i.ErrorMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ReportedRouteID,
-			&i.SubmittedEvidence,
 			&i.SettlementState,
 			&i.Settlement,
 			&i.SettlementUsd,
+			&i.ReportedRouteID,
+			&i.SubmittedEvidence,
+			&i.LegacyClaim,
+			&i.PreCapture,
 		); err != nil {
 			return nil, err
 		}
@@ -500,7 +508,7 @@ func (q *Queries) ListRequestLogs(ctx context.Context, arg ListRequestLogsParams
 }
 
 const listRequestLogsByOwner = `-- name: ListRequestLogsByOwner :many
-SELECT rl.id, rl.project_id, rl.outbound_route_id, rl.request_id, rl.method, rl.path, rl.client_ip, rl.user_agent, rl.status, rl.payment_required, rl.payment_requested_at, rl.payment_completed, rl.payment_completed_at, rl.payment_channel_id, rl.payment_channel_asset_id, rl.amount_usd, rl.upstream_url, rl.upstream_status_code, rl.upstream_response_time_ms, rl.final_status_code, rl.error_type, rl.error_message, rl.created_at, rl.updated_at, rl.reported_route_id, rl.submitted_evidence, rl.settlement_state, rl.settlement, rl.settlement_usd FROM request_logs rl
+SELECT rl.id, rl.project_id, rl.outbound_route_id, rl.request_id, rl.method, rl.path, rl.client_ip, rl.user_agent, rl.status, rl.payment_required, rl.payment_requested_at, rl.payment_completed, rl.payment_completed_at, rl.payment_channel_id, rl.payment_channel_asset_id, rl.amount_usd, rl.upstream_url, rl.upstream_status_code, rl.upstream_response_time_ms, rl.final_status_code, rl.error_type, rl.error_message, rl.created_at, rl.updated_at, rl.settlement_state, rl.settlement, rl.settlement_usd, rl.reported_route_id, rl.submitted_evidence, rl.legacy_claim, rl.pre_capture FROM request_logs rl
 JOIN projects p ON p.id = rl.project_id
 WHERE p.owner_user_id = $1
 ORDER BY rl.created_at DESC
@@ -547,11 +555,13 @@ func (q *Queries) ListRequestLogsByOwner(ctx context.Context, arg ListRequestLog
 			&i.ErrorMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ReportedRouteID,
-			&i.SubmittedEvidence,
 			&i.SettlementState,
 			&i.Settlement,
 			&i.SettlementUsd,
+			&i.ReportedRouteID,
+			&i.SubmittedEvidence,
+			&i.LegacyClaim,
+			&i.PreCapture,
 		); err != nil {
 			return nil, err
 		}
@@ -564,7 +574,7 @@ func (q *Queries) ListRequestLogsByOwner(ctx context.Context, arg ListRequestLog
 }
 
 const listRequestLogsByProject = `-- name: ListRequestLogsByProject :many
-SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd FROM request_logs
+SELECT id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd, reported_route_id, submitted_evidence, legacy_claim, pre_capture FROM request_logs
 WHERE project_id = $1
 ORDER BY created_at DESC
 LIMIT $2 OFFSET $3
@@ -610,11 +620,13 @@ func (q *Queries) ListRequestLogsByProject(ctx context.Context, arg ListRequestL
 			&i.ErrorMessage,
 			&i.CreatedAt,
 			&i.UpdatedAt,
-			&i.ReportedRouteID,
-			&i.SubmittedEvidence,
 			&i.SettlementState,
 			&i.Settlement,
 			&i.SettlementUsd,
+			&i.ReportedRouteID,
+			&i.SubmittedEvidence,
+			&i.LegacyClaim,
+			&i.PreCapture,
 		); err != nil {
 			return nil, err
 		}
@@ -629,29 +641,29 @@ func (q *Queries) ListRequestLogsByProject(ctx context.Context, arg ListRequestL
 const updateRequestLog = `-- name: UpdateRequestLog :one
 UPDATE request_logs
 SET status                    = $2,
-    outbound_route_id         = COALESCE($3, outbound_route_id),
-    payment_required          = $4,
-    payment_requested_at      = COALESCE($5, payment_requested_at),
-    payment_completed         = $6,
-    payment_completed_at      = COALESCE($7, payment_completed_at),
-    payment_channel_id        = COALESCE($8, payment_channel_id),
-    payment_channel_asset_id  = COALESCE($9, payment_channel_asset_id),
-    amount_usd                = COALESCE($10, amount_usd),
-    upstream_url              = COALESCE($11, upstream_url),
-    upstream_status_code      = COALESCE($12, upstream_status_code),
-    upstream_response_time_ms = COALESCE($13, upstream_response_time_ms),
-    final_status_code         = COALESCE($14, final_status_code),
-    error_type                = COALESCE($15, error_type),
-    error_message             = COALESCE($16, error_message),
+    outbound_route_id         = COALESCE((SELECT r.id FROM routes r WHERE r.id = $16::uuid AND r.project_id = request_logs.project_id FOR KEY SHARE), outbound_route_id),
+    payment_required          = $3,
+    payment_requested_at      = COALESCE($4, payment_requested_at),
+    payment_completed         = $5,
+    payment_completed_at      = COALESCE($6, payment_completed_at),
+    payment_channel_id        = COALESCE($7, payment_channel_id),
+    payment_channel_asset_id  = COALESCE($8, payment_channel_asset_id),
+    amount_usd                = COALESCE($9, amount_usd),
+    upstream_url              = COALESCE($10, upstream_url),
+    upstream_status_code      = COALESCE($11, upstream_status_code),
+    upstream_response_time_ms = COALESCE($12, upstream_response_time_ms),
+    final_status_code         = COALESCE($13, final_status_code),
+    error_type                = COALESCE($14, error_type),
+    error_message             = COALESCE($15, error_message),
+    legacy_claim              = COALESCE($17::jsonb, legacy_claim),
     updated_at                = CURRENT_TIMESTAMP
-WHERE id = $1 AND settlement_state = 'legacy'
-RETURNING id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, reported_route_id, submitted_evidence, settlement_state, settlement, settlement_usd
+WHERE request_logs.id = $1 AND settlement_state = 'legacy'
+RETURNING id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd, reported_route_id, submitted_evidence, legacy_claim, pre_capture
 `
 
 type UpdateRequestLogParams struct {
 	ID                     uuid.UUID
 	Status                 string
-	OutboundRouteID        *uuid.UUID
 	PaymentRequired        bool
 	PaymentRequestedAt     pgtype.Timestamp
 	PaymentCompleted       bool
@@ -665,13 +677,14 @@ type UpdateRequestLogParams struct {
 	FinalStatusCode        pgtype.Int4
 	ErrorType              pgtype.Text
 	ErrorMessage           *string
+	OutboundRouteID        *uuid.UUID
+	LegacyClaim            []byte
 }
 
 func (q *Queries) UpdateRequestLog(ctx context.Context, arg UpdateRequestLogParams) (RequestLog, error) {
 	row := q.db.QueryRow(ctx, updateRequestLog,
 		arg.ID,
 		arg.Status,
-		arg.OutboundRouteID,
 		arg.PaymentRequired,
 		arg.PaymentRequestedAt,
 		arg.PaymentCompleted,
@@ -685,6 +698,8 @@ func (q *Queries) UpdateRequestLog(ctx context.Context, arg UpdateRequestLogPara
 		arg.FinalStatusCode,
 		arg.ErrorType,
 		arg.ErrorMessage,
+		arg.OutboundRouteID,
+		arg.LegacyClaim,
 	)
 	var i RequestLog
 	err := row.Scan(
@@ -712,11 +727,13 @@ func (q *Queries) UpdateRequestLog(ctx context.Context, arg UpdateRequestLogPara
 		&i.ErrorMessage,
 		&i.CreatedAt,
 		&i.UpdatedAt,
-		&i.ReportedRouteID,
-		&i.SubmittedEvidence,
 		&i.SettlementState,
 		&i.Settlement,
 		&i.SettlementUsd,
+		&i.ReportedRouteID,
+		&i.SubmittedEvidence,
+		&i.LegacyClaim,
+		&i.PreCapture,
 	)
 	return i, err
 }

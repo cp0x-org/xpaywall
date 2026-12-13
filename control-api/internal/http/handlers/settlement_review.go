@@ -14,6 +14,7 @@ import (
 const invalidLogProject = "invalid project_id"
 
 type reviewItem struct {
+	LegacyClaim        *submittedEvidence `json:"legacy_claim,omitempty"`
 	ReportedRouteID    *uuid.UUID         `json:"reported_route_id,omitempty"`
 	Submitted          *submittedEvidence `json:"submitted,omitempty"`
 	ID                 uuid.UUID          `json:"id"`
@@ -72,7 +73,7 @@ func (h *Handler) ListSettlementReview(c *gin.Context) {
 	for i := range rows {
 		row := &rows[i]
 		result[i] = reviewItem{
-			ReportedRouteID: row.ReportedRouteID, Submitted: submitted(row.SubmittedEvidence),
+			ReportedRouteID: row.ReportedRouteID, Submitted: submitted(row.SubmittedEvidence), LegacyClaim: submitted(row.LegacyClaim),
 			ID: row.ID, ProjectID: row.ProjectID, RequestID: row.RequestID, CreatedAt: row.CreatedAt.Time,
 			Reason: row.Reason, State: row.SettlementState, Settlement: decodeReceipt(row.Settlement),
 			AmountUSD:          pgNumericToStringPtr(row.SettlementUsd),
