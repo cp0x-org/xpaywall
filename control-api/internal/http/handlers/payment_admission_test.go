@@ -152,6 +152,7 @@ func exceptionRow(t *testing.T, h *Handler, owner, project uuid.UUID) map[string
 	return rows[0]
 }
 
+const payRequiredField = "payment_required"
 const initialStatus = "started"
 
 func legacyStart(f billingFixture, id uuid.UUID, rid string) map[string]any {
@@ -172,9 +173,20 @@ func TestLegacyUpdateKeepsTheOriginalSubmission(t *testing.T) {
 	if out.Code != http.StatusOK {
 		t.Fatal(out.Code)
 	}
+	for _, step := range []string{"proxying", "completed"} {
+		status := map[string]any{statusField: step, payRequiredField: true, completedField: true}
+		resp := handleBilling(t, owner, http.MethodPut, "/logs/"+id.String(), gin.Params{{Key: idField, Value: id.String()}}, status, h.UpdateRequestLog)
+		if resp.Code != http.StatusOK {
+			t.Fatalf("delivery update %d", resp.Code)
+		}
+	}
 	row := exceptionRow(t, h, owner, f.project)
 	before, _ := row["submitted"].(map[string]any)
 	after, _ := row["legacy_claim"].(map[string]any)
+	identity, _ := after["identity"].(map[string]any)
+	if after["completed_at"] == nil || identity["asset_id"] != f.asset.String() || identity["channel_id"] != f.method.String() {
+		t.Error("delivery update erased evidence")
+	}
 	if before[statusField] != initialStatus || before["completed"] != false || after["completed"] != true || after[amountUSDField] != "999" || row[amountUSDField] != nil {
 		t.Error("missing or incorrectly recognized legacy claim")
 	}
@@ -189,6 +201,8 @@ func TestDisputedReportSurvivesAndCannotBecomeRevenue(t *testing.T) {
 	first := f.attempt(transferRef())
 	dispute := map[string]any{networkField: "eip155:2", "reference": transferRef(), "expected_network": billingNetwork,
 		"amount": "2000000", "expected_amount": "1000000", "protocol": "x402", "scheme": "upto", "asset": billingAsset, "recipient": billingMerchant}
+	dispute["quoted_amount"] = "3000000"
+	dispute["failed"] = true
 	first[claimedReport] = dispute
 	first[stateField] = unknownState
 	first[completedField] = false
@@ -199,6 +213,9 @@ func TestDisputedReportSurvivesAndCannotBecomeRevenue(t *testing.T) {
 	row := exceptionRow(t, h, owner, f.project)
 	evidence, _ := row["submitted"].(map[string]any)
 	reported, _ := evidence[claimedReport].(map[string]any)
+	if reported["quoted_amount"] != "3000000" || reported["failed"] != true {
+		t.Error("lost original quote or failed submission flag")
+	}
 	if reported["reference"] != dispute["reference"] || reported["amount"] != "2000000" || reported[networkField] != "eip155:2" || row[amountUSDField] != nil {
 		t.Error("missing or repriced dispute")
 	}

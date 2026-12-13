@@ -40,7 +40,7 @@ SET status                    = $2,
     final_status_code         = COALESCE($13, final_status_code),
     error_type                = COALESCE($14, error_type),
     error_message             = COALESCE($15, error_message),
-    legacy_claim              = COALESCE(sqlc.narg(legacy_claim)::jsonb, legacy_claim),
+    legacy_claim              = COALESCE(sqlc.narg(legacy_claim)::jsonb, legacy_claim, sqlc.narg(legacy_flag)::jsonb),
     updated_at                = CURRENT_TIMESTAMP
 WHERE request_logs.id = $1 AND settlement_state = 'legacy'
 RETURNING *;

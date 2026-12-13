@@ -387,7 +387,7 @@ func (h *Handler) UpdateRequestLog(c *gin.Context) {
 	// An older gateway updates one attempt in stages. Keep the POST
 	// immutable and preserve the last actual claim across delivery PUTs.
 	var claim []byte
-	if req.PaymentCompleted || req.PaymentCompletedAt != nil || req.AmountUSD != nil || req.Status == "payment_completed" {
+	if req.PaymentCompleted || req.PaymentCompletedAt != nil || req.AmountUSD != nil || req.Status == paidStatus {
 		claim, err = json.Marshal(submittedEvidence{Status: req.Status, Completed: req.PaymentCompleted,
 			CompletedAt: utcInstant(req.PaymentCompletedAt), RequestedAt: utcInstant(req.PaymentRequestedAt), Amount: req.AmountUSD,
 			ErrorType: req.ErrorType, Identity: &legacyIdentity{Required: req.PaymentRequired, Channel: req.PaymentChannelID,
@@ -397,7 +397,14 @@ func (h *Handler) UpdateRequestLog(c *gin.Context) {
 			return
 		}
 	}
+	// Delivery updates can repeat the completion flag without carrying
+	// the transfer. Use it only if no detailed claim was recorded.
+	var flag []byte
+	if req.PaymentCompleted && req.PaymentCompletedAt == nil && req.AmountUSD == nil && req.Status != paidStatus {
+		flag, claim = claim, nil
+	}
 	row, err := h.q.UpdateRequestLog(c.Request.Context(), postgres.UpdateRequestLogParams{
+		LegacyFlag:             flag,
 		LegacyClaim:            claim,
 		ID:                     id,
 		Status:                 req.Status,

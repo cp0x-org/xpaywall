@@ -3929,6 +3929,9 @@
                 "expected_network": {
                     "type": "string"
                 },
+                "failed": {
+                    "type": "boolean"
+                },
                 "invalid_amount": {
                     "type": "boolean"
                 },
@@ -3936,6 +3939,9 @@
                     "type": "string"
                 },
                 "protocol": {
+                    "type": "string"
+                },
+                "quoted_amount": {
                     "type": "string"
                 },
                 "recipient": {

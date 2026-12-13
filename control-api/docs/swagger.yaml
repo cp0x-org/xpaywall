@@ -789,11 +789,15 @@ definitions:
         type: string
       expected_network:
         type: string
+      failed:
+        type: boolean
       invalid_amount:
         type: boolean
       network:
         type: string
       protocol:
+        type: string
+      quoted_amount:
         type: string
       recipient:
         type: string

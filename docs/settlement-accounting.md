@@ -91,10 +91,17 @@ unverified claims, delivery failures and the two-hour chart interval.
 Run `go test ./internal/http/handlers -run 'Test(UpgradePopulatedRequestLedger|EmptyLedgerRollback)'`
 from `control-api` with `CONTROL_TEST_DSN` set to an isolated database. The
 tests use separate schemas. They check both a clean rollback and preservation
-of version 14 attempts and version 15 receipts through migration 16.
+of version 14 attempts and version 15 receipts through migrations 16 and 17.
+The empty-ledger test downgrades to version 14, then reapplies every step.
+A pre-capture timestamp is compared as the recorded wall clock. An older
+duplicate or conflict keeps the server classification even when the gateway
+replays the original confirmed claim. A changed receipt still conflicts.
 
 The reconciliation endpoint shows the initial POST under `submitted`. A
 subsequent payment claim from the old PUT protocol appears under
-`legacy_claim`. A disputed x402 result appears under
+`legacy_claim`. A delivery update that only repeats the completion flag
+cannot overwrite the amount, time and channel evidence. A disputed x402
+result appears under
 `submitted.reported_settlement`, with the reported network and amount beside
-the expected values. These fields are for investigation only.
+the expected values. The quoted maximum, effective amount and failed
+submission flag are preserved separately. These fields are for investigation only.

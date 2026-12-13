@@ -18,6 +18,9 @@ import (
 )
 
 const (
+	duplicateState = "duplicate"
+	conflictState  = "conflict"
+	paidStatus     = "payment_completed"
 	confirmedState = "confirmed"
 	legacyState    = "legacy"
 	unknownState   = "unknown"
@@ -92,6 +95,8 @@ type settlementReport struct {
 	InvalidAmount   bool   `json:"invalid_amount,omitempty"`
 	ExpectedNetwork string `json:"expected_network"`
 	ExpectedAmount  string `json:"expected_amount"`
+	QuotedAmount    string `json:"quoted_amount,omitempty"`
+	Failed          bool   `json:"failed,omitempty"`
 }
 
 // A legacy PUT changes these fields, but cannot change the POST identity.
@@ -138,7 +143,7 @@ func utcInstant(in *time.Time) *time.Time {
 }
 
 func nonPaymentState(req *createRequestLogRequest) string {
-	if req.PaymentCompleted || req.PaymentCompletedAt != nil || req.Status == "payment_completed" || req.AmountUSD != nil {
+	if req.PaymentCompleted || req.PaymentCompletedAt != nil || req.Status == paidStatus || req.AmountUSD != nil {
 		return unknownState
 	}
 	switch req.SettlementState {
@@ -163,7 +168,7 @@ func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest,
 	original, err := json.Marshal(submittedEvidence{
 		Reported: req.Reported, Identity: identity,
 		State: req.SettlementState, Completed: req.PaymentCompleted,
-		CompletedAt: utcInstant(req.PaymentCompletedAt), RequestedAt: utcInstant(req.PaymentRequestedAt),
+		CompletedAt: req.PaymentCompletedAt, RequestedAt: req.PaymentRequestedAt,
 		Status: req.Status, Amount: req.AmountUSD, ErrorType: req.ErrorType,
 	})
 	if err != nil {
@@ -242,7 +247,11 @@ func matchesTime(value pgtype.Timestamp, submittedAt *time.Time) bool {
 	if !value.Valid || submittedAt == nil {
 		return !value.Valid && submittedAt == nil
 	}
-	return value.Time.UTC().Equal(submittedAt.UTC().Truncate(time.Microsecond))
+	// PostgreSQL TIMESTAMP stores the original wall clock, without the
+	// submitting offset. Compare the stored fields at database precision.
+	reported := time.Date(submittedAt.Year(), submittedAt.Month(), submittedAt.Day(), submittedAt.Hour(),
+		submittedAt.Minute(), submittedAt.Second(), submittedAt.Nanosecond(), time.UTC)
+	return value.Time.UTC().Equal(reported.Truncate(time.Microsecond))
 }
 
 func matchesAmount(value pgtype.Numeric, claim *string) bool {
@@ -262,9 +271,16 @@ func matchesAmount(value pgtype.Numeric, claim *string) bool {
 // every surviving payment field, at the timestamp resolution of the DB.
 // Neither a changed request nor a new receipt can replace that row.
 func matchesOldClaim(row *postgres.RequestLog, claim *submittedEvidence) bool {
-	if claim == nil || claim.Reported != nil || claim.Status != row.Status || claim.Completed != row.PaymentCompleted ||
-		!matchesTime(row.PaymentRequestedAt, claim.RequestedAt) || !matchesTime(row.PaymentCompletedAt, claim.CompletedAt) ||
-		row.ErrorType != ptrToPgText(claim.ErrorType) {
+	if claim == nil || claim.Reported != nil || claim.Status != row.Status ||
+		!matchesTime(row.PaymentRequestedAt, claim.RequestedAt) || row.ErrorType != ptrToPgText(claim.ErrorType) {
+		return false
+	}
+	// Version 15 reclassified a confirmed POST by removing completion
+	// evidence. The surviving receipt, request and channel IDs must match.
+	if row.SettlementState == duplicateState || row.SettlementState == conflictState {
+		return claim.State == confirmedState && claim.Completed && claim.CompletedAt != nil && !claim.CompletedAt.IsZero()
+	}
+	if claim.Completed != row.PaymentCompleted || !matchesTime(row.PaymentCompletedAt, claim.CompletedAt) {
 		return false
 	}
 	if row.SettlementState == legacyState {
@@ -298,6 +314,8 @@ func sameAttempt(existing *postgres.RequestLog, p *postgres.CreateRequestLogPara
 		if before.Identity == nil {
 			now.Identity = nil
 		}
+		before.RequestedAt, before.CompletedAt = utcInstant(before.RequestedAt), utcInstant(before.CompletedAt)
+		now.RequestedAt, now.CompletedAt = utcInstant(now.RequestedAt), utcInstant(now.CompletedAt)
 		if !reflect.DeepEqual(before, now) {
 			return false
 		}
@@ -348,10 +366,10 @@ func (h *Handler) saveRepeat(ctx context.Context, p *postgres.CreateRequestLogPa
 	if err != nil {
 		return row, err
 	}
-	p.SettlementState = "conflict"
+	p.SettlementState = conflictState
 	if winner.ProjectID == p.ProjectID && sameReceipt(&winner, p) && sameID(winner.PaymentChannelID, p.PaymentChannelID) &&
 		sameID(winner.PaymentChannelAssetID, p.PaymentChannelAssetID) {
-		p.SettlementState = "duplicate"
+		p.SettlementState = duplicateState
 	}
 	p.PaymentCompleted = false
 	p.PaymentCompletedAt = pgtype.Timestamp{}

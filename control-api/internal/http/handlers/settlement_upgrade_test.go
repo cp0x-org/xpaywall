@@ -99,7 +99,7 @@ func TestUpgradePopulatedRequestLedger(t *testing.T) {
 		t.Fatalf("historical accounting changed: %v", err)
 	}
 	checkHistoricalRedelivery(t, conn, f, id, rid, old)
-	if _, err = p.Down(ctx); err == nil {
+	if _, err = p.DownTo(ctx, 15); err == nil {
 		t.Error("rollback lost captured route identities")
 	}
 }
@@ -133,10 +133,96 @@ func TestEmptyLedgerRollback(t *testing.T) {
 	if _, err := p.Up(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := p.Down(t.Context()); err != nil {
+	if _, err := p.DownTo(t.Context(), 14); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := p.Up(t.Context()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestVersion15RepeatEvidence(t *testing.T) {
+	conn, p := migrationDB(t)
+	ctx := t.Context()
+	if _, err := p.UpTo(ctx, 15); err != nil {
+		t.Fatal(err)
+	}
+	f := setupBilling(t, conn)
+	history := []map[string]any{}
+	for _, derived := range []string{duplicateState, conflictState} {
+		req := f.attempt(transferRef())
+		receipt := req[receiptField].(map[string]any)
+		delete(receipt, denomination)
+		delete(req, amountUSDField)
+		encoded, err := json.Marshal(receipt)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = conn.Exec(ctx, `INSERT INTO request_logs(id,project_id,outbound_route_id,request_id,method,path,status,
+  payment_required,payment_completed,payment_channel_id,payment_channel_asset_id,upstream_status_code,
+  final_status_code,settlement_state,settlement) VALUES ($1,$2,$3,$4,'GET','/price','completed',true,false,$5,$6,200,200,$7,$8)`,
+			req[idField], f.project, f.route, req[requestField], f.method, f.asset, derived, encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		history = append(history, req)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	h := New(nil, postgres.New(conn), conn)
+	for _, req := range history {
+		if got := postResult(t, h, req); got != http.StatusCreated {
+			t.Errorf("recognized historical retry: %d", got)
+		}
+		req[receiptField].(map[string]any)[amountField] = "321"
+		if got := postResult(t, h, req); got != http.StatusConflict {
+			t.Errorf("changed historical amount accepted: %d", got)
+		}
+	}
+	var count int
+	if err := conn.QueryRow(ctx, "SELECT count(*) FROM request_accounting WHERE amount_usd IS NOT NULL").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("historical replay repriced %d records: %v", count, err)
+	}
+}
+
+func TestEarlierTimestampRetainsItsWallClock(t *testing.T) {
+	conn, p := migrationDB(t)
+	ctx := t.Context()
+	if _, err := p.UpTo(ctx, 14); err != nil {
+		t.Fatal(err)
+	}
+	f := setupBilling(t, conn)
+	id, rid := uuid.New(), uuid.NewString()
+	when := time.Date(2025, 12, 31, 23, 0, 5, 123456789, time.FixedZone("offset", -3*3600))
+	if _, err := conn.Exec(ctx, `INSERT INTO request_logs(id,project_id,outbound_route_id,request_id,method,path,status,
+ payment_required,payment_requested_at) VALUES ($1,$2,$3,$4,'GET','/price','payment_required',true,$5)`, id, f.project, f.route, rid, when); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	req := legacyStart(f, id, rid)
+	req[statusField] = payRequiredField
+	req[payRequiredField] = true
+	req["payment_requested_at"] = when
+	h := New(nil, postgres.New(conn), conn)
+	if got := postResult(t, h, req); got != http.StatusCreated {
+		t.Errorf("original offset retry: %d", got)
+	}
+	req["payment_requested_at"] = when.Add(time.Second)
+	if got := postResult(t, h, req); got != http.StatusConflict {
+		t.Errorf("accepted changed time: %d", got)
+	}
+}
+
+func TestMalformedRpcDoesNotResolveTempo(t *testing.T) {
+	_, tx, _ := billingTx(t)
+	for _, endpoint := range []string{"https://rpc.tempo.xyz:bad", "https://rpc.tempo.xyz/%zz", "https://rpc.tempo.xyz:80001", "https://:1234"} {
+		var valid bool
+		err := tx.QueryRow(t.Context(), `SELECT billing_network('mpp',NULL,jsonb_build_object('network',$1::text,'rpc_url',$2::text)) IS NOT NULL`, mainTempoNetwork, endpoint).Scan(&valid)
+		if err != nil || valid {
+			t.Errorf("accepted malformed RPC endpoint, error=%v", err)
+		}
 	}
 }

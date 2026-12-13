@@ -53,7 +53,7 @@ WHERE (settlement_state = 'confirmed' AND
 -- Reverting a populated ledger would discard evidence. Archive and migrate it
 -- explicitly before removing these columns.
 LOCK TABLE request_logs IN ACCESS EXCLUSIVE MODE;
-DO $
+DO $$
 BEGIN
     IF EXISTS (SELECT 1 FROM request_logs WHERE settlement_state <> 'legacy') THEN
         RAISE EXCEPTION 'Cannot remove a populated settlement ledger';

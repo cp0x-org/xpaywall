@@ -622,6 +622,8 @@ components:
         network: { type: string }
         expected_network: { type: string }
         expected_amount: { type: string }
+        quoted_amount: { type: string }
+        failed: { type: boolean }
     SubmittedEvidence:
       type: object
       properties:

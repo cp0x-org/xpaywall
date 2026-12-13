@@ -655,7 +655,7 @@ SET status                    = $2,
     final_status_code         = COALESCE($13, final_status_code),
     error_type                = COALESCE($14, error_type),
     error_message             = COALESCE($15, error_message),
-    legacy_claim              = COALESCE($17::jsonb, legacy_claim),
+    legacy_claim              = COALESCE($17::jsonb, legacy_claim, $18::jsonb),
     updated_at                = CURRENT_TIMESTAMP
 WHERE request_logs.id = $1 AND settlement_state = 'legacy'
 RETURNING id, project_id, outbound_route_id, request_id, method, path, client_ip, user_agent, status, payment_required, payment_requested_at, payment_completed, payment_completed_at, payment_channel_id, payment_channel_asset_id, amount_usd, upstream_url, upstream_status_code, upstream_response_time_ms, final_status_code, error_type, error_message, created_at, updated_at, settlement_state, settlement, settlement_usd, reported_route_id, submitted_evidence, legacy_claim, pre_capture
@@ -679,6 +679,7 @@ type UpdateRequestLogParams struct {
 	ErrorMessage           *string
 	OutboundRouteID        *uuid.UUID
 	LegacyClaim            []byte
+	LegacyFlag             []byte
 }
 
 func (q *Queries) UpdateRequestLog(ctx context.Context, arg UpdateRequestLogParams) (RequestLog, error) {
@@ -700,6 +701,7 @@ func (q *Queries) UpdateRequestLog(ctx context.Context, arg UpdateRequestLogPara
 		arg.ErrorMessage,
 		arg.OutboundRouteID,
 		arg.LegacyClaim,
+		arg.LegacyFlag,
 	)
 	var i RequestLog
 	err := row.Scan(

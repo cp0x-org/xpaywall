@@ -3935,6 +3935,9 @@ const docTemplate = `{
                 "expected_network": {
                     "type": "string"
                 },
+                "failed": {
+                    "type": "boolean"
+                },
                 "invalid_amount": {
                     "type": "boolean"
                 },
@@ -3942,6 +3945,9 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "protocol": {
+                    "type": "string"
+                },
+                "quoted_amount": {
                     "type": "string"
                 },
                 "recipient": {
