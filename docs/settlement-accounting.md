@@ -50,6 +50,11 @@ Reconciliation includes submitted evidence alongside any derived state.
 Missing final HTTP evidence appears as an unknown status. Verified upstream
 errors and interrupted deliveries remain failures.
 
+For a successful x402 usage-based settlement of zero, the original proof
+keeps the authorized quote, the effective and reported zeros and the
+absence of a transfer. Only a consistent no-charge report may accompany
+this proof. A report alone cannot authorize revenue.
+
 ## Historical comparison
 
 Run [compare_legacy.sql](../control-api/ops/compare_legacy.sql) on a read-only
@@ -91,7 +96,7 @@ unverified claims, delivery failures and the two-hour chart interval.
 Run `go test ./internal/http/handlers -run 'Test(UpgradePopulatedRequestLedger|EmptyLedgerRollback)'`
 from `control-api` with `CONTROL_TEST_DSN` set to an isolated database. The
 tests use separate schemas. They check both a clean rollback and preservation
-of version 14 attempts and version 15 receipts across migrations 16 to 19.
+of version 14 attempts and version 15 receipts across migrations 16 to 20.
 The empty-ledger test downgrades to version 14, then reapplies every step.
 A pre-capture timestamp is compared as the recorded wall clock. An older
 duplicate or conflict keeps the server classification even when the gateway
@@ -114,3 +119,6 @@ resolve to no network. Downgrade restores the previous validator without
 rewriting the original binding. The two services exercise the same authority
 cases in TestTempoRPCAuthority. Migration 19 rejects abbreviated embedded
 IPv4 addresses in IPv6 hosts, without examining paths, queries or zones.
+Migration 20 applies the same optional prefix rule to the stored Tempo
+token and payout address for both current and historical matching.
+Receipts still supply complete, prefixed addresses.

@@ -7,12 +7,15 @@ import (
 	"testing"
 )
 
+const fixtureAmountUSD = "0.000123"
+const tempoChargeScheme = "charge"
+
 func TestLegacyComparisonDoesNotBookReceipts(t *testing.T) {
 	h, tx, f := billingTx(t)
 	input := f.attempt("unused")
 	delete(input, "settlement")
 	delete(input, "settlement_state")
-	input["amount_usd"] = "0.000123"
+	input["amount_usd"] = fixtureAmountUSD
 	postLog(t, h, input)
 	sql, err := os.ReadFile("../../../ops/compare_legacy.sql")
 	if err != nil {
@@ -63,4 +66,54 @@ func TestLegacyComparisonDoesNotBookReceipts(t *testing.T) {
 	receipt[assetField] = billingMerchant
 	check(1, "recognized_conflict")
 	assertBilling(t, tx, f, 2, 0.000123)
+}
+
+func TestTempoAddressSpellingsInBillingAndHistoricalComparison(t *testing.T) {
+	sql, err := os.ReadFile("../../../ops/compare_legacy.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		asset, recipient string
+		valid            bool
+	}{
+		{billingAsset, billingMerchant, true},
+		{billingAsset[2:], billingMerchant, true},
+		{billingAsset, billingMerchant[2:], true},
+		{billingAsset[2:], billingMerchant[2:], true},
+		{"0X" + billingAsset[2:], billingMerchant[2:], true},
+		{billingAsset[3:], billingMerchant, false},
+		{billingAsset, billingMerchant[3:], false},
+		{billingMerchant[2:], billingMerchant[2:], false},
+		{billingAsset[2:], billingAsset[2:], false},
+	} {
+		h, tx, f := billingTx(t)
+		execBilling(t, tx, setupTempo, f.method)
+		execBilling(t, tx, "UPDATE payment_method_assets SET contract_address=$1 WHERE id=$2", tc.asset, f.asset)
+		execBilling(t, tx, "UPDATE project_payment_methods SET payout_address=$1,scheme='charge',config='{}' WHERE project_id=$2", tc.recipient, f.project)
+		input := f.attempt(transferRef())
+		delete(input, receiptField)
+		delete(input, stateField)
+		input[amountUSDField] = fixtureAmountUSD
+		postLog(t, h, input)
+		ref := transferRef()
+		link := []map[string]any{{requestField: input[requestField], networkField: mainTempoNetwork, referenceField: ref}}
+		evidence := []map[string]string{{networkField: mainTempoNetwork, referenceField: ref, amountField: "123", recipientField: billingMerchant, assetField: billingAsset}}
+		var key, result string
+		if err := tx.QueryRow(t.Context(), string(sql), f.project, link, evidence).Scan(&key, &result); err != nil {
+			t.Fatal(err)
+		}
+		if (result == "matched") != tc.valid {
+			t.Errorf("historical match %s for valid=%t", result, tc.valid)
+		}
+		row := f.attempt(ref)
+		r := row[receiptField].(map[string]any)
+		r[protocolField] = "mpp"
+		r[schemeField] = tempoChargeScheme
+		r[networkField] = mainTempoNetwork
+		got := postLog(t, h, row)
+		if (got[stateField] == confirmedState) != tc.valid || got[completedField] != tc.valid {
+			t.Errorf("live match %v for valid=%t", got[stateField], tc.valid)
+		}
+	}
 }

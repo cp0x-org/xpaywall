@@ -16,16 +16,18 @@ import (
 )
 
 const (
-	requestField  = "request_id"
-	projectField  = "project_id"
-	routeField    = "outbound_route_id"
-	pricePath     = "/price"
-	enabledField  = "enabled"
-	settingsField = "config"
-	pathField     = "path"
-	claimedReport = "reported_settlement"
-	projectPath   = "/api/v1/project-payment-methods"
-	setupTempo    = "UPDATE payment_methods SET protocol='mpp',method='tempo',scheme='charge',caip2_chain_id=NULL WHERE id=$1"
+	requestField        = "request_id"
+	projectField        = "project_id"
+	routeField          = "outbound_route_id"
+	pricePath           = "/price"
+	enabledField        = "enabled"
+	settingsField       = "config"
+	pathField           = "path"
+	claimedReport       = "reported_settlement"
+	disputedNetwork     = "eip155:2"
+	expectedAmountField = "expected_amount"
+	projectPath         = "/api/v1/project-payment-methods"
+	setupTempo          = "UPDATE payment_methods SET protocol='mpp',method='tempo',scheme='charge',caip2_chain_id=NULL WHERE id=$1"
 )
 
 func ownBilling(t *testing.T, tx pgx.Tx, f billingFixture) uuid.UUID {
@@ -89,7 +91,7 @@ func TestProjectRejectsAnotherMethodsAsset(t *testing.T) {
 	other := setupBilling(t, tx)
 	execBilling(t, tx, setupTempo, f.method)
 	execBilling(t, tx, "DELETE FROM project_payment_methods WHERE project_id=$1", f.project)
-	req := map[string]any{projectField: f.project, "payment_method_id": f.method, "asset_id": other.asset, "scheme": "charge",
+	req := map[string]any{projectField: f.project, "payment_method_id": f.method, "asset_id": other.asset, "scheme": tempoChargeScheme,
 		enabledField: true, "payout_address": billingMerchant, settingsField: map[string]string{}}
 	out := handleBilling(t, owner, http.MethodPost, projectPath, nil, req, h.CreateProjectPaymentMethod)
 	if out.Code != http.StatusBadRequest {
@@ -199,8 +201,8 @@ func TestDisputedReportSurvivesAndCannotBecomeRevenue(t *testing.T) {
 	h, tx, f := billingTx(t)
 	owner := ownBilling(t, tx, f)
 	first := f.attempt(transferRef())
-	dispute := map[string]any{networkField: "eip155:2", "reference": transferRef(), "expected_network": billingNetwork,
-		"amount": "2000000", "expected_amount": "1000000", "protocol": "x402", "scheme": "upto", "asset": billingAsset, "recipient": billingMerchant}
+	dispute := map[string]any{networkField: disputedNetwork, "reference": transferRef(), "expected_network": billingNetwork,
+		"amount": "2000000", expectedAmountField: "1000000", "protocol": protocolX402, "scheme": schemeUpto, "asset": billingAsset, "recipient": billingMerchant}
 	dispute["quoted_amount"] = "3000000"
 	dispute["failed"] = true
 	first[claimedReport] = dispute
@@ -216,7 +218,7 @@ func TestDisputedReportSurvivesAndCannotBecomeRevenue(t *testing.T) {
 	if reported["quoted_amount"] != "3000000" || reported["failed"] != true {
 		t.Error("lost original quote or failed submission flag")
 	}
-	if reported["reference"] != dispute["reference"] || reported["amount"] != "2000000" || reported[networkField] != "eip155:2" || row[amountUSDField] != nil {
+	if reported["reference"] != dispute["reference"] || reported["amount"] != "2000000" || reported[networkField] != disputedNetwork || row[amountUSDField] != nil {
 		t.Error("missing or repriced dispute")
 	}
 	dispute["amount"] = "1"
@@ -227,5 +229,37 @@ func TestDisputedReportSurvivesAndCannotBecomeRevenue(t *testing.T) {
 	conflict[claimedReport] = dispute
 	if postLog(t, h, conflict)[completedField] != false {
 		t.Error("reported dispute also recognized")
+	}
+}
+
+func TestZeroUsageReportIsProofWithoutRevenue(t *testing.T) {
+	h, _, f := billingTx(t)
+	for _, tc := range []struct {
+		key   string
+		value any
+	}{
+		{"", nil}, {amountField, "1"}, {referenceField, transferRef()}, {expectedAmountField, "12"}, {"failed", true}, {"invalid_amount", true},
+		{networkField, disputedNetwork}, {schemeField, "exact"}, {"quoted_amount", "0"}, {assetField, ""}, {recipientField, ""},
+	} {
+		req := f.attempt(transferRef())
+		delete(req, receiptField)
+		delete(req, completedAt)
+		delete(req, amountUSDField)
+		req[completedField] = false
+		req[stateField] = proofState
+		report := map[string]any{protocolField: protocolX402, schemeField: schemeUpto, referenceField: "", networkField: billingNetwork,
+			assetField: billingAsset, recipientField: billingMerchant, amountField: "0", "expected_network": billingNetwork, expectedAmountField: "0", "quoted_amount": "1000000"}
+		want := proofState
+		if tc.key != "" {
+			report[tc.key] = tc.value
+			want = unknownState
+		}
+		req[claimedReport] = report
+		for range 2 {
+			got := postLog(t, h, req)
+			if got[stateField] != want || got[completedField] != false || got[amountUSDField] != nil {
+				t.Errorf("incorrect classification for %q: %v", tc.key, got[stateField])
+			}
+		}
 	}
 }

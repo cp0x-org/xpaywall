@@ -12,8 +12,8 @@ JOIN payment_method_assets a ON a.id = ppm.asset_id AND a.payment_method_id = m.
 WHERE ppm.project_id = @project_id AND r.id = @route_id AND NOT r.free
   AND m.id = @method_id AND a.id = @asset_id AND m.protocol = @protocol
   AND billing_network(m.protocol, m.caip2_chain_id, ppm.config) = @network::text
-  AND LOWER(a.contract_address) = @asset::text
-  AND LOWER(ppm.payout_address) = @recipient::text
+  AND billing_address(m.protocol, a.contract_address) = @asset::text
+  AND billing_address(m.protocol, ppm.payout_address) = @recipient::text
   AND LOWER(ppm.scheme) = @scheme::text;
 
 -- name: FindConfirmedTransfer :one

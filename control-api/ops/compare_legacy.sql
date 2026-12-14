@@ -25,12 +25,12 @@ SELECT DISTINCT log.request_id,
                THEN 'recognized_conflict'
            WHEN recognized.id IS NOT NULL THEN 'already_recognized'
            WHEN asset.id IS NULL
-               OR lower(asset.contract_address) IS DISTINCT FROM receipt.asset
+               OR billing_address(method.protocol, asset.contract_address) IS DISTINCT FROM receipt.asset
                OR receipt.asset IS NULL OR receipt.recipient IS NULL
                OR NOT EXISTS (
                    SELECT 1 FROM project_payment_methods binding
                    WHERE binding.project_id = log.project_id AND binding.payment_method_id = method.id
-                       AND binding.asset_id = asset.id AND lower(binding.payout_address) = receipt.recipient
+                       AND binding.asset_id = asset.id AND billing_address(method.protocol, binding.payout_address) = receipt.recipient
                        AND billing_network(method.protocol, method.caip2_chain_id, binding.config) = link.network
                ) THEN 'asset_or_recipient_mismatch'
            WHEN asset.decimals NOT BETWEEN 0 AND 255 OR log.amount_usd IS NULL THEN 'missing_denomination'

@@ -118,8 +118,8 @@ JOIN payment_method_assets a ON a.id = ppm.asset_id AND a.payment_method_id = m.
 WHERE ppm.project_id = $1 AND r.id = $2 AND NOT r.free
   AND m.id = $3 AND a.id = $4 AND m.protocol = $5
   AND billing_network(m.protocol, m.caip2_chain_id, ppm.config) = $6::text
-  AND LOWER(a.contract_address) = $7::text
-  AND LOWER(ppm.payout_address) = $8::text
+  AND billing_address(m.protocol, a.contract_address) = $7::text
+  AND billing_address(m.protocol, ppm.payout_address) = $8::text
   AND LOWER(ppm.scheme) = $9::text
 `
 

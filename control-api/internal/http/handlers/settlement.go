@@ -24,6 +24,10 @@ const (
 	confirmedState = "confirmed"
 	legacyState    = "legacy"
 	unknownState   = "unknown"
+	proofState     = "proof"
+	protocolX402   = "x402"
+	schemeUpto     = "upto"
+	decimalBase    = 10
 )
 
 type transferReceipt struct {
@@ -46,7 +50,7 @@ var (
 )
 
 func (r *transferReceipt) valid() bool {
-	supported := (r.Protocol == "x402" && (r.Scheme == "exact" || r.Scheme == "upto")) ||
+	supported := (r.Protocol == protocolX402 && (r.Scheme == "exact" || r.Scheme == schemeUpto)) ||
 		(r.Protocol == "mpp" && r.Scheme == "charge")
 	return supported && networkID.MatchString(r.Network) && transferID.MatchString(r.Reference) &&
 		contractID.MatchString(r.Asset) && contractID.MatchString(r.Recipient) && baseUnits.MatchString(r.Amount) &&
@@ -142,12 +146,31 @@ func utcInstant(in *time.Time) *time.Time {
 	return &value
 }
 
+func (r *settlementReport) zeroUsage() bool {
+	if r.Protocol != protocolX402 || r.Scheme != schemeUpto || r.Failed || r.InvalidAmount || r.Reference != "" ||
+		r.ExpectedAmount != "0" || r.Amount != "0" || r.Network != r.ExpectedNetwork || !networkID.MatchString(r.Network) {
+		return false
+	}
+	validAddress := func(value string) bool {
+		v := strings.ToLower(value)
+		return contractID.MatchString(v) && strings.Trim(v, "0x") != ""
+	}
+	if !validAddress(r.Asset) || !validAddress(r.Recipient) || !baseUnits.MatchString(r.QuotedAmount) {
+		return false
+	}
+	limit, ok := new(big.Int).SetString(r.QuotedAmount, decimalBase)
+	return ok && limit.BitLen() <= 256
+}
+
 func nonPaymentState(req *createRequestLogRequest) string {
+	if req.Reported != nil && (req.SettlementState != proofState || !req.Reported.zeroUsage()) {
+		return unknownState
+	}
 	if req.PaymentCompleted || req.PaymentCompletedAt != nil || req.Status == paidStatus || req.AmountUSD != nil {
 		return unknownState
 	}
 	switch req.SettlementState {
-	case "required", "skipped", "proof":
+	case "required", "skipped", proofState:
 		if req.PaymentRequired {
 			return req.SettlementState
 		}
@@ -186,9 +209,7 @@ func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest,
 	args.AmountUsd = pgtype.Numeric{}
 	args.SettlementState = unknownState
 	if req.Settlement == nil {
-		if req.Reported == nil {
-			args.SettlementState = nonPaymentState(req)
-		}
+		args.SettlementState = nonPaymentState(req)
 		return nil
 	}
 	receipt := normalized(req.Settlement)
@@ -206,7 +227,6 @@ func (h *Handler) bindReceipt(ctx context.Context, req *createRequestLogRequest,
 func (h *Handler) recognize(ctx context.Context, req *createRequestLogRequest,
 	receipt *transferReceipt, args *postgres.CreateRequestLogParams,
 ) error {
-	const decimalBase = 10
 	units, ok := new(big.Int).SetString(receipt.Amount, decimalBase)
 	if !ok || units.BitLen() > 256 {
 		return nil
